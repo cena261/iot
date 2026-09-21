@@ -6,14 +6,18 @@
 
 #include <cstring>
 
+#include "config.h"
+#include "mqtt_link.h"
+
 namespace {
-constexpr uint8_t RFID_SS_PIN = 5;
-constexpr uint8_t RFID_RST_PIN = 16;
-constexpr uint8_t GREEN_LED_PIN = 25;
-constexpr uint8_t RED_LED_PIN = 26;
-constexpr uint8_t BUZZER_PIN = 27;
-constexpr uint8_t BUZZER_CHANNEL = 0;
-constexpr uint8_t CONFIRM_BUTTON_PIN = 32;
+constexpr uint8_t RFID_SS_PIN = AppConfig::RFID_SS_PIN;
+constexpr uint8_t RFID_RST_PIN = AppConfig::RFID_RST_PIN;
+constexpr uint8_t GREEN_LED_PIN = AppConfig::GREEN_LED_PIN;
+constexpr uint8_t RED_LED_PIN = AppConfig::RED_LED_PIN;
+constexpr uint8_t BUZZER_PIN = AppConfig::BUZZER_PIN;
+constexpr uint8_t BUZZER_CHANNEL = AppConfig::BUZZER_CHANNEL;
+constexpr uint8_t CONFIRM_BUTTON_PIN = AppConfig::CONFIRM_BUTTON_PIN;
+constexpr uint8_t IR_SENSOR_PIN = AppConfig::IR_SENSOR_PIN;
 constexpr uint32_t DUPLICATE_WINDOW_MS = 2000;
 constexpr uint32_t BUTTON_DEBOUNCE_MS = 50;
 constexpr uint32_t CHECKOUT_VIEW_MS = 1500;
@@ -49,6 +53,7 @@ const Product PRODUCTS[] = {
 
 MFRC522 rfid(RFID_SS_PIN, RFID_RST_PIN);
 LiquidCrystal_I2C lcd(0x27, 16, 2);
+MqttLink mqttLink;
 CartItem cart[MAX_CART_ITEMS] = {};
 UidStamp uidStamps[MAX_UID_STAMPS] = {};
 uint8_t cartRows = 0;
@@ -60,6 +65,9 @@ uint32_t checkoutResetAt = 0;
 bool feedbackActive = false;
 bool buzzerActive = false;
 bool checkoutPending = false;
+bool remoteDisplayActive = false;
+uint32_t remoteDisplayResetAt = 0;
+uint32_t inputSequence = 0;
 
 void printPaddedLine(const char *text, uint8_t row) {
   lcd.setCursor(0, row);
@@ -73,11 +81,13 @@ void printPaddedLine(const char *text, uint8_t row) {
 }
 
 void showReady() {
+  remoteDisplayActive = false;  // a local screen replaces any remote hold
   printPaddedLine("SMART CHECKOUT", 0);
   printPaddedLine("SCAN ITEM", 1);
 }
 
 void showItemAdded(const Product &product, uint16_t quantity) {
+  remoteDisplayActive = false;  // a local screen replaces any remote hold
   char summary[17];
   snprintf(summary, sizeof(summary), "Q%u T%lu", quantity,
            static_cast<unsigned long>(cartTotalVnd));
@@ -86,6 +96,7 @@ void showItemAdded(const Product &product, uint16_t quantity) {
 }
 
 void showError(const char *message) {
+  remoteDisplayActive = false;  // a local screen replaces any remote hold
   char summary[17];
   snprintf(summary, sizeof(summary), "TOTAL %lu",
            static_cast<unsigned long>(cartTotalVnd));
@@ -94,6 +105,7 @@ void showError(const char *message) {
 }
 
 void showCheckout(uint32_t total, uint16_t quantity) {
+  remoteDisplayActive = false;  // a local screen replaces any remote hold
   char summary[17];
   snprintf(summary, sizeof(summary), "Q%u T%lu", quantity,
            static_cast<unsigned long>(total));
@@ -121,6 +133,68 @@ void updateFeedback() {
     digitalWrite(RED_LED_PIN, LOW);
     feedbackActive = false;
   }
+}
+
+void applyRemoteFeedback(const DisplayMessage &message) {
+  const bool green = strcmp(message.led, "green") == 0;
+  const bool red = strcmp(message.led, "red") == 0;
+  digitalWrite(GREEN_LED_PIN, green ? HIGH : LOW);
+  digitalWrite(RED_LED_PIN, red ? HIGH : LOW);
+  feedbackActive = (green || red) && message.holdMs > 0;
+  feedbackEndsAt = millis() + message.holdMs;
+
+  const bool beepOk = strcmp(message.beep, "ok") == 0;
+  const bool beepError = strcmp(message.beep, "error") == 0;
+  if (beepOk || beepError) {
+    ledcWriteTone(BUZZER_CHANNEL, beepOk ? 1600 : 450);
+    buzzerEndsAt = millis() + (beepOk ? 120 : 280);
+    buzzerActive = true;
+  } else {
+    ledcWriteTone(BUZZER_CHANNEL, 0);
+    buzzerActive = false;
+  }
+}
+
+void handleMqttCommand(const char *command) {
+  if (strcmp(command, "ping") == 0) {
+    mqttLink.publishStatus();
+  } else if (strcmp(command, "beep") == 0) {
+    setFeedback(true, 300);
+  } else if (strcmp(command, "reconnect") == 0 && mqttLink.dropForTest()) {
+    // Accepted: the link drops and reconnects on the next loop.
+  } else {
+    Serial.println("RX_INVALID|topic=command|");
+    return;
+  }
+  Serial.printf("RX|command|cmd=%s|\n", command);
+}
+
+void handleMqttDisplay(const DisplayMessage &message) {
+  printPaddedLine(message.line1, 0);
+  printPaddedLine(message.line2, 1);
+  applyRemoteFeedback(message);
+  remoteDisplayActive = message.holdMs > 0;
+  remoteDisplayResetAt = millis() + message.holdMs;
+  if (!remoteDisplayActive) {
+    showReady();
+    digitalWrite(GREEN_LED_PIN, LOW);
+    digitalWrite(RED_LED_PIN, LOW);
+    ledcWriteTone(BUZZER_CHANNEL, 0);
+    feedbackActive = false;
+    buzzerActive = false;
+  }
+  Serial.printf("RX|display|type=%s|line1=%s|line2=%s|ms=%lu|\n",
+                message.type, message.line1, message.line2,
+                static_cast<unsigned long>(millis()));
+}
+
+void updateRemoteDisplay() {
+  if (!remoteDisplayActive ||
+      static_cast<int32_t>(millis() - remoteDisplayResetAt) < 0) {
+    return;
+  }
+  remoteDisplayActive = false;
+  showReady();
 }
 
 void canonicalizeWokwiUid(char *uid, size_t uidSize) {
@@ -260,6 +334,44 @@ bool readConfirmPress() {
   return false;
 }
 
+bool readIrChange(int &value) {
+  static bool rawState = HIGH;
+  static bool stableState = HIGH;
+  static uint32_t changedAt = 0;
+  const bool currentState = digitalRead(IR_SENSOR_PIN);
+  if (currentState != rawState) {
+    rawState = currentState;
+    changedAt = millis();
+  }
+  if (stableState == rawState || millis() - changedAt < BUTTON_DEBOUNCE_MS) {
+    return false;
+  }
+  stableState = rawState;
+  value = stableState == LOW ? 1 : 0;
+  return true;
+}
+
+void publishIrChange(int value) {
+  const uint32_t inputMs = millis();
+  const uint32_t sequence = inputSequence + 1;
+  if (!mqttLink.publishSensor("ir", value, sequence, inputMs)) return;
+  inputSequence = sequence;
+  Serial.printf("TX|sensor|type=ir|value=%d|seq=%lu|ms=%lu|\n", value,
+                static_cast<unsigned long>(sequence),
+                static_cast<unsigned long>(inputMs));
+}
+
+void publishConfirm() {
+  const uint32_t inputMs = millis();
+  const uint32_t sequence = inputSequence + 1;
+  if (!mqttLink.publishSensor("button", "confirm", sequence, inputMs)) return;
+  inputSequence = sequence;
+  Serial.printf(
+      "TX|sensor|type=button|value=confirm|seq=%lu|ms=%lu|\n",
+      static_cast<unsigned long>(sequence),
+      static_cast<unsigned long>(inputMs));
+}
+
 void handleCheckout() {
   if (cartRows == 0) {
     showError("EMPTY CART");
@@ -295,6 +407,14 @@ void readRfid() {
   char uid[MAX_UID_LENGTH + 1];
   normalizeUid(rfid.uid, uid, sizeof(uid));
   canonicalizeWokwiUid(uid, sizeof(uid));
+  const uint32_t inputMs = millis();
+  const uint32_t sequence = inputSequence + 1;
+  if (mqttLink.publishRfid(uid, sequence, inputMs)) {
+    inputSequence = sequence;
+    Serial.printf("TX|rfid|uid=%s|seq=%lu|ms=%lu|\n", uid,
+                  static_cast<unsigned long>(sequence),
+                  static_cast<unsigned long>(inputMs));
+  }
   handleUid(uid);
   rfid.PICC_HaltA();
   rfid.PCD_StopCrypto1();
@@ -308,6 +428,7 @@ void setup() {
   pinMode(GREEN_LED_PIN, OUTPUT);
   pinMode(RED_LED_PIN, OUTPUT);
   pinMode(CONFIRM_BUTTON_PIN, INPUT_PULLUP);
+  pinMode(IR_SENSOR_PIN, INPUT_PULLUP);
   digitalWrite(GREEN_LED_PIN, LOW);
   digitalWrite(RED_LED_PIN, LOW);
   ledcSetup(BUZZER_CHANNEL, 1000, 8);
@@ -318,12 +439,20 @@ void setup() {
   lcd.backlight();
   showReady();
   Serial.println("READY");
+  mqttLink.begin(handleMqttCommand, handleMqttDisplay);
 }
 
 void loop() {
+  mqttLink.loop();
   updateFeedback();
   updateCheckout();
+  updateRemoteDisplay();
   if (checkoutPending) return;
   readRfid();
-  if (readConfirmPress()) handleCheckout();
+  int irValue = 0;
+  if (readIrChange(irValue)) publishIrChange(irValue);
+  if (readConfirmPress()) {
+    publishConfirm();
+    handleCheckout();
+  }
 }
