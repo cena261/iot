@@ -19,6 +19,7 @@ middleware/node-red/data/logs/
 middleware/node-red/data/node_modules/
 middleware/node-red/data/.config.*.json
 middleware/node-red/data/*.backup
+middleware/node-red/data/.sessions.json
 evidence/tmp/
 !evidence/**
 evidence/tmp/**

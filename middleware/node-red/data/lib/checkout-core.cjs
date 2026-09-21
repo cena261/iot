@@ -1,0 +1,214 @@
+'use strict';
+
+// Pure cart/checkout logic for the Node-RED middleware. Function nodes reach it
+// through global.get('checkoutCore'); unit tests load it directly. Every
+// function returns new objects and never mutates its inputs, so carts can be
+// stored in Node-RED context as plain JSON.
+
+const DUPLICATE_WINDOW_MS = 2000;
+const LCD_WIDTH = 16;
+const HOLD_MS = {
+  PRODUCT_ADDED: 10000, // long hold keeps the running total visible between scans
+  DUPLICATE: 3000,
+  UNKNOWN_ITEM: 3000,
+  EMPTY_CART: 3000,
+  CHECKOUT_OK: 3000,
+  CART_CLEARED: 1500,
+};
+const UID_PATTERN = /^[0-9A-F]{8,14}$/;
+const DEVICE_ID_PATTERN = /^[A-Za-z0-9_-]{1,32}$/;
+// Device ids become object keys in Node-RED context, so prototype names are refused.
+const RESERVED_DEVICE_IDS = ['sys', '__proto__', 'constructor', 'prototype'];
+const SENSOR_TYPES = ['ir', 'button'];
+const REQUEST_ACTIONS = ['clear', 'checkout'];
+
+function emptyCart() {
+  return { items: {}, state: 'IDLE', lastScan: {}, updatedAt: null };
+}
+
+function copyCart(cart) {
+  if (!cart) return emptyCart();
+  return JSON.parse(JSON.stringify(cart));
+}
+
+function groupThousands(n, separator) {
+  return String(Math.trunc(n)).replace(/\B(?=(\d{3})+(?!\d))/g, separator);
+}
+
+function formatVnd(n) {
+  return `${groupThousands(n, '.')} đ`;
+}
+
+function lcdTotal(n) {
+  return `TOTAL ${groupThousands(n, ',')}`.slice(0, LCD_WIDTH);
+}
+
+// LCD1602 has no Vietnamese glyphs and the device rejects '|' (serial token
+// separator), so display text is reduced to printable ASCII without '|'.
+function lcdText(text) {
+  return String(text)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .replace(/[^\x20-\x7E]|\|/g, '')
+    .slice(0, LCD_WIDTH);
+}
+
+function cartItems(cart) {
+  return Object.values(cart.items).map((item) => ({
+    sku: item.sku,
+    name: item.name,
+    qty: item.qty,
+    price: item.price,
+    subtotal: item.qty * item.price,
+  }));
+}
+
+function cartTotals(cart) {
+  const items = cartItems(cart);
+  return {
+    items,
+    totalQty: items.reduce((sum, item) => sum + item.qty, 0),
+    total: items.reduce((sum, item) => sum + item.subtotal, 0),
+  };
+}
+
+function display(type, line1, line2, led, beep, extra) {
+  return {
+    type,
+    line1: lcdText(line1),
+    line2: lcdText(line2),
+    led,
+    beep,
+    holdMs: HOLD_MS[type],
+    ...extra,
+  };
+}
+
+function applyScan(cart, uid, products, eventMs) {
+  const next = copyCart(cart);
+  const last = next.lastScan[uid];
+  const elapsed = eventMs - last;
+  // A negative gap means the device clock restarted, so it is not a duplicate.
+  if (last !== undefined && elapsed >= 0 && elapsed < DUPLICATE_WINDOW_MS) {
+    const { total } = cartTotals(next);
+    return {
+      cart: next,
+      result: 'DUPLICATE',
+      display: display('DUPLICATE', 'DUPLICATE', lcdTotal(total), 'red', 'error'),
+      alert: { code: 'DUPLICATE_SCAN', severity: 'info', uid, message: 'Duplicate scan ignored' },
+    };
+  }
+  next.lastScan[uid] = eventMs;
+
+  const product = products[uid];
+  if (!product) {
+    const { total } = cartTotals(next);
+    return {
+      cart: next,
+      result: 'UNKNOWN',
+      display: display('UNKNOWN_ITEM', 'UNKNOWN ITEM', lcdTotal(total), 'red', 'error'),
+      alert: { code: 'UNKNOWN_UID', severity: 'warning', uid, message: 'Unknown product' },
+    };
+  }
+
+  const line = next.items[product.sku] || { sku: product.sku, name: product.name, price: product.price, qty: 0 };
+  line.qty += 1;
+  next.items[product.sku] = line;
+  next.state = 'SCANNING';
+  const { total } = cartTotals(next);
+  return {
+    cart: next,
+    result: 'ADDED',
+    product: { uid, ...product },
+    display: display('PRODUCT_ADDED', product.name, lcdTotal(total), 'green', 'ok', {
+      name: product.name,
+      price: product.price,
+      total,
+    }),
+  };
+}
+
+function applyCheckout(cart, orderId, nowIso) {
+  const current = copyCart(cart);
+  const { items, totalQty, total } = cartTotals(current);
+  if (items.length === 0) {
+    return {
+      cart: current,
+      result: 'EMPTY',
+      display: display('EMPTY_CART', 'EMPTY CART', 'SCAN ITEM FIRST', 'red', 'error'),
+      alert: { code: 'EMPTY_CART', severity: 'warning', message: 'Checkout rejected: cart is empty' },
+    };
+  }
+  return {
+    cart: emptyCart(),
+    result: 'SUCCESS',
+    order: { orderId, items, itemCount: items.length, totalQty, total, status: 'SUCCESS', ts: nowIso },
+    display: display('CHECKOUT_OK', 'CHECKOUT OK', lcdTotal(total), 'green', 'ok', { total }),
+  };
+}
+
+function clearCart() {
+  return {
+    cart: emptyCart(),
+    display: display('CART_CLEARED', 'CART CLEARED', 'SCAN ITEM', 'off', 'none'),
+  };
+}
+
+function cartView(deviceId, cart, nowIso) {
+  const current = cart || emptyCart();
+  const { items, totalQty, total } = cartTotals(current);
+  return { deviceId, items, totalQty, total, state: current.state, updatedAt: nowIso };
+}
+
+function nextOrderId(seqState, dateYmd) {
+  const n = seqState && seqState.date === dateYmd ? seqState.n + 1 : 1;
+  return {
+    seqState: { date: dateYmd, n },
+    orderId: `ORD-${dateYmd}-${String(n).padStart(4, '0')}`,
+  };
+}
+
+function reject(reason, deviceId, leaf) {
+  return { ok: false, deviceId, leaf, reason };
+}
+
+function validateEvent(topic, payload) {
+  const parts = String(topic).split('/');
+  if (parts.length !== 3 || parts[0] !== 'smartcheckout') return reject('bad-topic');
+  const [, deviceId, leaf] = parts;
+  if (RESERVED_DEVICE_IDS.includes(deviceId) || !DEVICE_ID_PATTERN.test(deviceId)) return reject('bad-device', deviceId, leaf);
+  if (payload === null || typeof payload !== 'object' || Array.isArray(payload) || Object.keys(payload).length === 0) {
+    return reject('empty-payload', deviceId, leaf);
+  }
+  if (payload.deviceId !== undefined && payload.deviceId !== deviceId) return reject('device-mismatch', deviceId, leaf);
+
+  if (leaf === 'rfid') {
+    if (typeof payload.uid !== 'string' || !UID_PATTERN.test(payload.uid)) return reject('bad-uid', deviceId, leaf);
+  } else if (leaf === 'sensor') {
+    if (!SENSOR_TYPES.includes(payload.type)) return reject('bad-sensor', deviceId, leaf);
+  } else if (leaf === 'request') {
+    if (!REQUEST_ACTIONS.includes(payload.action)) return reject('bad-action', deviceId, leaf);
+  } else {
+    return reject('bad-leaf', deviceId, leaf);
+  }
+  return { ok: true, deviceId, leaf };
+}
+
+function logLine(deviceId, event, fields, nowIso) {
+  return { ts: nowIso, deviceId, event, ...fields };
+}
+
+module.exports = {
+  DUPLICATE_WINDOW_MS,
+  applyScan,
+  applyCheckout,
+  clearCart,
+  cartView,
+  nextOrderId,
+  formatVnd,
+  lcdTotal,
+  validateEvent,
+  logLine,
+};

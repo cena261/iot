@@ -1,0 +1,25 @@
+# Node-RED middleware. Start it through scripts/middleware.sh, which passes the
+# repo .env with --env-file; only the variables listed here enter the container.
+services:
+  node-red:
+    build: ./node-red
+    image: n18-node-red:local
+    container_name: n18-node-red
+    hostname: n18-node-red
+    ports:
+      - "127.0.0.1:1880:1880"
+    volumes:
+      - ./node-red/data:/data
+    environment:
+      HIVEMQ_HOST: ${HIVEMQ_HOST:?HIVEMQ_HOST missing in .env}
+      HIVEMQ_NODERED_USER: ${HIVEMQ_NODERED_USER:?HIVEMQ_NODERED_USER missing in .env}
+      HIVEMQ_NODERED_PASS: ${HIVEMQ_NODERED_PASS:?HIVEMQ_NODERED_PASS missing in .env}
+      NODE_RED_ADMIN_USER: ${NODE_RED_ADMIN_USER:?NODE_RED_ADMIN_USER missing in .env}
+      NODE_RED_ADMIN_HASH: ${NODE_RED_ADMIN_HASH:?NODE_RED_ADMIN_HASH missing in .env}
+      NODE_RED_INSTANCE: ${NODE_RED_INSTANCE:?NODE_RED_INSTANCE missing in .env}
+      # Node-RED only substitutes a property whose whole value is ${VAR},
+      # so the MQTT client id is assembled here.
+      NODE_RED_CLIENT_ID: n18-nodered-${NODE_RED_INSTANCE:?NODE_RED_INSTANCE missing in .env}
+      DEVICE_ID: ${DEVICE_ID:-checkout01}
+      TZ: Asia/Ho_Chi_Minh
+    restart: "no"

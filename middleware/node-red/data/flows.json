@@ -1,0 +1,613 @@
+[
+    {
+        "id": "tab_ingest",
+        "type": "tab",
+        "label": "Ingest",
+        "disabled": false,
+        "info": "MQTT inputs from devices and the dashboard, validation and routing."
+    },
+    {
+        "id": "tab_logic",
+        "type": "tab",
+        "label": "Checkout logic",
+        "disabled": false,
+        "info": "Product DB, carts, duplicate/unknown rules, checkout and downlink."
+    },
+    {
+        "id": "tab_logging",
+        "type": "tab",
+        "label": "Logging",
+        "disabled": false,
+        "info": "Event log: /data/logs/events.jsonl and global.history (memory, last 50 per device)."
+    },
+    {
+        "id": "cfg_hivemq_tls",
+        "type": "tls-config",
+        "name": "HiveMQ TLS",
+        "cert": "",
+        "key": "",
+        "ca": "",
+        "certname": "",
+        "keyname": "",
+        "caname": "",
+        "servername": "",
+        "verifyservercert": true,
+        "alpnprotocol": ""
+    },
+    {
+        "id": "cfg_hivemq",
+        "type": "mqtt-broker",
+        "name": "HiveMQ Cloud",
+        "broker": "${HIVEMQ_HOST}",
+        "port": "8883",
+        "tls": "cfg_hivemq_tls",
+        "clientid": "${NODE_RED_CLIENT_ID}",
+        "autoConnect": true,
+        "usetls": true,
+        "protocolVersion": "4",
+        "keepalive": "30",
+        "cleansession": true,
+        "autoUnsubscribe": true,
+        "birthTopic": "",
+        "birthQos": "0",
+        "birthRetain": "false",
+        "birthPayload": "",
+        "birthMsg": {},
+        "closeTopic": "smartcheckout/sys/middleware/status",
+        "closeQos": "1",
+        "closeRetain": "true",
+        "closePayload": "{\"online\":false}",
+        "closeMsg": {},
+        "willTopic": "smartcheckout/sys/middleware/status",
+        "willQos": "1",
+        "willRetain": "true",
+        "willPayload": "{\"online\":false}",
+        "willMsg": {},
+        "userProps": "",
+        "sessionExpiry": ""
+    },
+    {
+        "id": "fn_validate",
+        "type": "function",
+        "z": "tab_ingest",
+        "name": "validate + route",
+        "func": "// Parse and validate one event, then route it.\n// Outputs: 1 scan, 2 checkout request, 3 clear request, 4 log.\nconst core = global.get('checkoutCore');\n// A retained event would be replayed on every reconnect, so it is never processed.\nif (msg.retain) {\n    return [null, null, null, { deviceId: 'unknown', event: 'REJECTED', fields: { topic: msg.topic, reason: 'retained' } }];\n}\nlet payload = null;\ntry {\n    payload = JSON.parse(msg.payload);\n} catch (err) {\n    payload = null;\n}\nconst check = core.validateEvent(msg.topic, payload);\nif (!check.ok) {\n    return [null, null, null, { deviceId: check.deviceId || 'unknown', event: 'REJECTED', fields: { topic: msg.topic, reason: check.reason } }];\n}\nconst event = { deviceId: check.deviceId, leaf: check.leaf, payload };\nif (check.leaf === 'rfid') return [event, null, null, null];\nif (check.leaf === 'sensor' && payload.type === 'button' && payload.value === 'confirm') return [null, event, null, null];\nif (check.leaf === 'request' && payload.action === 'checkout') return [null, event, null, null];\nif (check.leaf === 'request' && payload.action === 'clear') return [null, null, event, null];\n// Other sensor events (IR) are only logged for now.\nreturn [null, null, null, { deviceId: check.deviceId, event: 'SENSOR', fields: { type: payload.type, value: payload.value, ms: payload.ms } }];\n",
+        "outputs": 4,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 430,
+        "y": 120,
+        "wires": [
+            [
+                "lo_scan"
+            ],
+            [
+                "lo_checkout"
+            ],
+            [
+                "lo_clear"
+            ],
+            [
+                "lo_log_ingest"
+            ]
+        ],
+        "info": ""
+    },
+    {
+        "id": "in_rfid",
+        "type": "mqtt in",
+        "z": "tab_ingest",
+        "name": "",
+        "topic": "smartcheckout/+/rfid",
+        "qos": "1",
+        "datatype": "utf8",
+        "broker": "cfg_hivemq",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 160,
+        "y": 80,
+        "wires": [
+            [
+                "fn_validate"
+            ]
+        ]
+    },
+    {
+        "id": "in_sensor",
+        "type": "mqtt in",
+        "z": "tab_ingest",
+        "name": "",
+        "topic": "smartcheckout/+/sensor",
+        "qos": "1",
+        "datatype": "utf8",
+        "broker": "cfg_hivemq",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 160,
+        "y": 120,
+        "wires": [
+            [
+                "fn_validate"
+            ]
+        ]
+    },
+    {
+        "id": "in_request",
+        "type": "mqtt in",
+        "z": "tab_ingest",
+        "name": "",
+        "topic": "smartcheckout/+/request",
+        "qos": "1",
+        "datatype": "utf8",
+        "broker": "cfg_hivemq",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 160,
+        "y": 160,
+        "wires": [
+            [
+                "fn_validate"
+            ]
+        ]
+    },
+    {
+        "id": "lo_scan",
+        "type": "link out",
+        "z": "tab_ingest",
+        "name": "scan",
+        "mode": "link",
+        "links": [
+            "li_scan"
+        ],
+        "x": 665,
+        "y": 80,
+        "wires": []
+    },
+    {
+        "id": "lo_checkout",
+        "type": "link out",
+        "z": "tab_ingest",
+        "name": "checkout-request",
+        "mode": "link",
+        "links": [
+            "li_checkout"
+        ],
+        "x": 665,
+        "y": 120,
+        "wires": []
+    },
+    {
+        "id": "lo_clear",
+        "type": "link out",
+        "z": "tab_ingest",
+        "name": "clear-request",
+        "mode": "link",
+        "links": [
+            "li_clear"
+        ],
+        "x": 665,
+        "y": 160,
+        "wires": []
+    },
+    {
+        "id": "lo_log_ingest",
+        "type": "link out",
+        "z": "tab_ingest",
+        "name": "log",
+        "mode": "link",
+        "links": [
+            "li_log"
+        ],
+        "x": 665,
+        "y": 200,
+        "wires": []
+    },
+    {
+        "id": "in_status",
+        "type": "mqtt in",
+        "z": "tab_ingest",
+        "name": "",
+        "topic": "smartcheckout/+/status",
+        "qos": "1",
+        "datatype": "utf8",
+        "broker": "cfg_hivemq",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 160,
+        "y": 260,
+        "wires": [
+            [
+                "fn_device_status"
+            ]
+        ]
+    },
+    {
+        "id": "fn_device_status",
+        "type": "function",
+        "z": "tab_ingest",
+        "name": "device online/offline",
+        "func": "// Track device online/offline from the retained status topic and its LWT.\nlet payload;\ntry {\n    payload = JSON.parse(msg.payload);\n} catch (err) {\n    return null;\n}\nconst deviceId = msg.topic.split('/')[1];\nif (!payload || typeof payload.online !== 'boolean') return null;\nconst online = global.get('deviceOnline', 'memory') || {};\nconst changed = online[deviceId] !== payload.online;\nonline[deviceId] = payload.online;\nglobal.set('deviceOnline', online, 'memory');\n\n// The duplicate rule compares device millis(); after a reboot (uptime went\n// down, or the device is new to this Node-RED run) old timestamps are invalid.\nlet rebooted = false;\nif (payload.online && !msg.retain && Number.isInteger(payload.uptimeS)) {\n    const uptimes = global.get('deviceUptime', 'memory') || {};\n    rebooted = uptimes[deviceId] === undefined || payload.uptimeS < uptimes[deviceId];\n    uptimes[deviceId] = payload.uptimeS;\n    global.set('deviceUptime', uptimes, 'memory');\n    const carts = global.get('carts') || {};\n    if (rebooted && carts[deviceId]) {\n        carts[deviceId].lastScan = {};\n        global.set('carts', carts);\n    }\n}\nif (!changed && !rebooted) return null;\nreturn {\n    deviceId,\n    event: changed ? (payload.online ? 'DEVICE_ONLINE' : 'DEVICE_OFFLINE') : 'DEVICE_REBOOTED',\n    fields: { retained: msg.retain === true, scanTimestampsReset: rebooted },\n};\n",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 430,
+        "y": 260,
+        "wires": [
+            [
+                "lo_log_status"
+            ]
+        ],
+        "info": ""
+    },
+    {
+        "id": "lo_log_status",
+        "type": "link out",
+        "z": "tab_ingest",
+        "name": "log",
+        "mode": "link",
+        "links": [
+            "li_log"
+        ],
+        "x": 665,
+        "y": 260,
+        "wires": []
+    },
+    {
+        "id": "inj_products",
+        "type": "inject",
+        "z": "tab_logic",
+        "name": "load Product DB",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": true,
+        "onceDelay": "0.5",
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 160,
+        "y": 60,
+        "wires": [
+            [
+                "file_products"
+            ]
+        ]
+    },
+    {
+        "id": "file_products",
+        "type": "file in",
+        "z": "tab_logic",
+        "name": "products.json",
+        "filename": "/data/products.json",
+        "filenameType": "str",
+        "format": "utf8",
+        "chunk": false,
+        "sendError": false,
+        "encoding": "utf8",
+        "allProps": false,
+        "x": 360,
+        "y": 60,
+        "wires": [
+            [
+                "json_products"
+            ]
+        ]
+    },
+    {
+        "id": "json_products",
+        "type": "json",
+        "z": "tab_logic",
+        "name": "",
+        "property": "payload",
+        "action": "obj",
+        "pretty": false,
+        "x": 530,
+        "y": 60,
+        "wires": [
+            [
+                "fn_products"
+            ]
+        ]
+    },
+    {
+        "id": "fn_products",
+        "type": "function",
+        "z": "tab_logic",
+        "name": "global.products",
+        "func": "// Product DB: /data/products.json keyed by RFID UID.\nglobal.set('products', msg.payload);\nconst count = Object.keys(msg.payload).length;\nnode.status({ fill: 'green', shape: 'dot', text: count + ' products' });\nreturn { deviceId: 'system', event: 'PRODUCTS_LOADED', fields: { count } };\n",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 700,
+        "y": 60,
+        "wires": [
+            [
+                "lo_log_logic"
+            ]
+        ],
+        "info": ""
+    },
+    {
+        "id": "li_scan",
+        "type": "link in",
+        "z": "tab_logic",
+        "name": "scan",
+        "links": [
+            "lo_scan"
+        ],
+        "x": 120,
+        "y": 160,
+        "wires": [
+            [
+                "fn_scan"
+            ]
+        ]
+    },
+    {
+        "id": "fn_scan",
+        "type": "function",
+        "z": "tab_logic",
+        "name": "apply scan",
+        "func": "// Rules: unknown UID and duplicate scan (2000 ms on the device clock).\n// Outputs: 1 MQTT downlink/app messages, 2 log.\nconst core = global.get('checkoutCore');\nconst products = global.get('products');\nconst deviceId = msg.deviceId;\nconst event = msg.payload;\nif (!products) {\n    node.warn('product DB not loaded yet');\n    const wait = { type: 'INFO', line1: 'SYSTEM LOADING', line2: 'PLEASE RESCAN', led: 'red', beep: 'error', holdMs: 3000 };\n    return [\n        [{ topic: 'smartcheckout/' + deviceId + '/display', payload: wait, qos: 1, retain: false }],\n        { deviceId, event: 'SCAN_REJECTED', fields: { uid: event.uid, reason: 'products-not-loaded' } },\n    ];\n}\n// Device millis() keeps network latency out of the duplicate rule.\nconst eventMs = Number.isInteger(event.ms) ? event.ms : Date.now();\nconst now = new Date().toISOString();\nconst carts = global.get('carts') || {};\nconst result = core.applyScan(carts[deviceId], event.uid, products, eventMs);\nresult.cart.updatedAt = now;\ncarts[deviceId] = result.cart;\nglobal.set('carts', carts);\n\nconst base = 'smartcheckout/' + deviceId + '/';\nconst view = core.cartView(deviceId, result.cart, now);\nconst out = [\n    { topic: base + 'display', payload: result.display, qos: 1, retain: false },\n    { topic: base + 'cart', payload: view, qos: 1, retain: true },\n];\nif (result.alert) {\n    out.push({ topic: base + 'alert', payload: { deviceId, ...result.alert, ts: now }, qos: 1, retain: false });\n}\nconst names = { ADDED: 'ITEM_ADDED', DUPLICATE: 'DUPLICATE_SCAN', UNKNOWN: 'UNKNOWN_UID' };\nconst log = {\n    deviceId,\n    event: names[result.result],\n    fields: { uid: event.uid, sku: result.product ? result.product.sku : null, ms: eventMs, total: view.total },\n};\nreturn [out, log];\n",
+        "outputs": 2,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 330,
+        "y": 160,
+        "wires": [
+            [
+                "out_mqtt"
+            ],
+            [
+                "lo_log_logic"
+            ]
+        ],
+        "info": ""
+    },
+    {
+        "id": "li_checkout",
+        "type": "link in",
+        "z": "tab_logic",
+        "name": "checkout-request",
+        "links": [
+            "lo_checkout"
+        ],
+        "x": 120,
+        "y": 220,
+        "wires": [
+            [
+                "fn_checkout"
+            ]
+        ]
+    },
+    {
+        "id": "fn_checkout",
+        "type": "function",
+        "z": "tab_logic",
+        "name": "apply checkout",
+        "func": "// Rule: checkout validation. Empty cart -> rejected with alert;\n// otherwise an order id is allocated, the checkout event published and the cart reset.\n// Outputs: 1 MQTT downlink/app messages, 2 log.\nconst core = global.get('checkoutCore');\nconst deviceId = msg.deviceId;\nconst now = new Date();\nconst nowIso = now.toISOString();\nconst carts = global.get('carts') || {};\nconst cart = carts[deviceId];\nlet orderId;\nif (core.cartView(deviceId, cart, nowIso).items.length > 0) {\n    const ymd = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).format(now).replace(/-/g, '');\n    const next = core.nextOrderId(global.get('orderSeq'), ymd);\n    global.set('orderSeq', next.seqState);\n    orderId = next.orderId;\n}\nconst result = core.applyCheckout(cart, orderId, nowIso);\nresult.cart.updatedAt = nowIso;\ncarts[deviceId] = result.cart;\nglobal.set('carts', carts);\n\nconst base = 'smartcheckout/' + deviceId + '/';\nconst out = [];\nif (result.order) {\n    out.push({ topic: base + 'checkout', payload: { deviceId, ...result.order }, qos: 1, retain: false });\n}\nout.push({ topic: base + 'display', payload: result.display, qos: 1, retain: false });\nout.push({ topic: base + 'cart', payload: core.cartView(deviceId, result.cart, nowIso), qos: 1, retain: true });\nif (result.alert) {\n    out.push({ topic: base + 'alert', payload: { deviceId, ...result.alert, ts: nowIso }, qos: 1, retain: false });\n}\nconst log = result.order\n    ? { deviceId, event: 'CHECKOUT_SUCCESS', fields: { orderId, total: result.order.total, totalQty: result.order.totalQty, source: msg.leaf } }\n    : { deviceId, event: 'EMPTY_CART', fields: { source: msg.leaf } };\nreturn [out, log];\n",
+        "outputs": 2,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 330,
+        "y": 220,
+        "wires": [
+            [
+                "out_mqtt"
+            ],
+            [
+                "lo_log_logic"
+            ]
+        ],
+        "info": ""
+    },
+    {
+        "id": "li_clear",
+        "type": "link in",
+        "z": "tab_logic",
+        "name": "clear-request",
+        "links": [
+            "lo_clear"
+        ],
+        "x": 120,
+        "y": 280,
+        "wires": [
+            [
+                "fn_clear"
+            ]
+        ]
+    },
+    {
+        "id": "fn_clear",
+        "type": "function",
+        "z": "tab_logic",
+        "name": "clear cart",
+        "func": "// Clear Cart request (dashboard / tests). Outputs: 1 MQTT, 2 log.\nconst core = global.get('checkoutCore');\nconst deviceId = msg.deviceId;\nconst now = new Date().toISOString();\nconst carts = global.get('carts') || {};\nconst result = core.clearCart(carts[deviceId]);\nresult.cart.updatedAt = now;\ncarts[deviceId] = result.cart;\nglobal.set('carts', carts);\nconst base = 'smartcheckout/' + deviceId + '/';\nconst out = [\n    { topic: base + 'display', payload: result.display, qos: 1, retain: false },\n    { topic: base + 'cart', payload: core.cartView(deviceId, result.cart, now), qos: 1, retain: true },\n];\nreturn [out, { deviceId, event: 'CART_CLEARED', fields: {} }];\n",
+        "outputs": 2,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 330,
+        "y": 280,
+        "wires": [
+            [
+                "out_mqtt"
+            ],
+            [
+                "lo_log_logic"
+            ]
+        ],
+        "info": ""
+    },
+    {
+        "id": "out_mqtt",
+        "type": "mqtt out",
+        "z": "tab_logic",
+        "name": "display / cart / checkout / alert",
+        "topic": "",
+        "qos": "",
+        "retain": "",
+        "respTopic": "",
+        "contentType": "",
+        "userProps": "",
+        "correl": "",
+        "expiry": "",
+        "broker": "cfg_hivemq",
+        "x": 700,
+        "y": 220,
+        "wires": []
+    },
+    {
+        "id": "lo_log_logic",
+        "type": "link out",
+        "z": "tab_logic",
+        "name": "log",
+        "mode": "link",
+        "links": [
+            "li_log"
+        ],
+        "x": 880,
+        "y": 120,
+        "wires": []
+    },
+    {
+        "id": "st_broker",
+        "type": "status",
+        "z": "tab_logic",
+        "name": "broker status",
+        "scope": [
+            "out_mqtt"
+        ],
+        "x": 140,
+        "y": 380,
+        "wires": [
+            [
+                "fn_sys_status"
+            ]
+        ]
+    },
+    {
+        "id": "fn_sys_status",
+        "type": "function",
+        "z": "tab_logic",
+        "name": "announce instance",
+        "func": "// When the broker connection is up, announce this instance (retained) so\n// scripts/middleware.sh can refuse a second Node-RED on the shared cluster.\nconst status = msg.status || {};\nif (status.fill !== 'green') return null;\nreturn {\n    topic: 'smartcheckout/sys/middleware/status',\n    payload: { online: true, instance: env.get('NODE_RED_INSTANCE'), host: env.get('HOSTNAME') },\n    qos: 1,\n    retain: true,\n};\n",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 340,
+        "y": 380,
+        "wires": [
+            [
+                "out_sys"
+            ]
+        ],
+        "info": ""
+    },
+    {
+        "id": "out_sys",
+        "type": "mqtt out",
+        "z": "tab_logic",
+        "name": "sys status (retained)",
+        "topic": "",
+        "qos": "",
+        "retain": "",
+        "respTopic": "",
+        "contentType": "",
+        "userProps": "",
+        "correl": "",
+        "expiry": "",
+        "broker": "cfg_hivemq",
+        "x": 580,
+        "y": 380,
+        "wires": []
+    },
+    {
+        "id": "li_log",
+        "type": "link in",
+        "z": "tab_logging",
+        "name": "log",
+        "links": [
+            "lo_log_ingest",
+            "lo_log_status",
+            "lo_log_logic"
+        ],
+        "x": 120,
+        "y": 100,
+        "wires": [
+            [
+                "fn_log"
+            ]
+        ]
+    },
+    {
+        "id": "fn_log",
+        "type": "function",
+        "z": "tab_logging",
+        "name": "log line",
+        "func": "// One JSON line per event, plus the last 50 events per device in memory.\nconst core = global.get('checkoutCore');\nconst line = core.logLine(msg.deviceId, msg.event, msg.fields || {}, new Date().toISOString());\nconst history = global.get('history', 'memory') || {};\nconst list = history[line.deviceId] || [];\nlist.push(line);\nif (list.length > 50) list.splice(0, list.length - 50);\nhistory[line.deviceId] = list;\nglobal.set('history', history, 'memory');\nreturn { payload: JSON.stringify(line) };\n",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 300,
+        "y": 100,
+        "wires": [
+            [
+                "file_events"
+            ]
+        ],
+        "info": ""
+    },
+    {
+        "id": "file_events",
+        "type": "file",
+        "z": "tab_logging",
+        "name": "events.jsonl",
+        "filename": "/data/logs/events.jsonl",
+        "filenameType": "str",
+        "appendNewline": true,
+        "createDir": true,
+        "overwriteFile": "false",
+        "encoding": "utf8",
+        "x": 500,
+        "y": 100,
+        "wires": [
+            []
+        ]
+    }
+]

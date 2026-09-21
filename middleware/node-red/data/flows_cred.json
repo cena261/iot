@@ -1,0 +1,6 @@
+{
+    "cfg_hivemq": {
+        "user": "${HIVEMQ_NODERED_USER}",
+        "password": "${HIVEMQ_NODERED_PASS}"
+    }
+}
