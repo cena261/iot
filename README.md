@@ -1,0 +1,60 @@
+# Smart Checkout – Đề tài 51 (Nhóm N18)
+
+Mô hình quầy thanh toán RFID theo kiến trúc IoT bốn tầng:
+
+```text
+RFID / IR / nút Confirm → ESP32 (Wokwi) → MQTT (HiveMQ Cloud, TLS 8883)
+  → Node-RED (Product DB, giỏ hàng, rule, log) → Dashboard 2.0
+  → MQTT → ESP32 → LCD / LED / buzzer
+```
+
+Thành viên: Đặng Anh Tuấn, Nguyễn Hưng Khánh Tú, Diệp Thái Khang.
+
+## Mô hình nhánh
+
+Mỗi tuần trong kế hoạch 10 tuần của workbook có một nhánh chứa đúng deliverable của tuần đó, để trình bày báo cáo tiến độ theo từng nhánh:
+
+| Nhánh | Nội dung |
+|---|---|
+| `week-03` | Nền tảng repo, firmware mô phỏng cục bộ W2–W3, tài liệu W1–W3 |
+| `week-04` … `week-10` | Mỗi nhánh tạo từ nhánh tuần trước và bổ sung deliverable của tuần |
+| `main` | Sản phẩm hoàn chỉnh (nhận `week-10` rồi thêm phần mở rộng cuối kỳ) |
+
+## Cấu trúc thư mục
+
+```text
+firmware/          PlatformIO + Wokwi: platformio.ini, wokwi.toml, diagram.json, src/, tests/
+scripts/           wokwi.sh, test-firmware.sh, load-env.sh, secret-scan.sh, install-hooks.sh
+docs/              tài liệu phạm vi và báo cáo tuần
+evidence/          ảnh, log minh chứng (luôn được commit)
+plans/             kế hoạch triển khai và báo cáo nghiên cứu
+.env.example       mẫu biến môi trường (không bao giờ commit .env)
+```
+
+## Bắt đầu nhanh
+
+Yêu cầu: macOS, Python 3.9+, Wokwi CLI `0.27.1` tại `/Users/cena/bin/wokwi-cli` (hoặc đặt `WOKWI_CLI_BIN`), token Wokwi trong Keychain service `WOKWI_CLI_TOKEN` hoặc biến môi trường cùng tên.
+
+```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install platformio==6.2.0
+./scripts/install-hooks.sh && ./scripts/test-firmware.sh tests/checkout.test.yaml
+```
+
+`test-firmware.sh` build firmware, lint mạch Wokwi, chạy scenario và in `TEST_FIRMWARE_OK|scenario=<scenario>` khi đạt. Cú pháp đầy đủ:
+
+```text
+scripts/test-firmware.sh [--timeout MS] [--fail-text TEXT] [--serial-log FILE] [--clear-cart] <scenario>
+```
+
+## Bảo mật
+
+- `.env` chỉ nằm trên máy, được `scripts/load-env.sh` phân tích từng dòng (không `source`), không bao giờ in giá trị.
+- `scripts/secret-scan.sh` chạy trong pre-commit hook: chặn file `.env`, giá trị bí mật trong `.env` và token Wokwi trong Keychain (kể cả bên trong `.docx`/`.pptx`), cùng mọi chuỗi có dạng token Wokwi `wok_…` trong file được track.
+
+## Tài liệu
+
+- [Phạm vi dự án (W1)](docs/project-scope.md)
+- [Báo cáo tuần 2–3](docs/weekly/week-03.md)
+- [Hướng dẫn đề tài 51](Huong_dan_de_tai_51_Smart_Checkout.md)
+- [Kế hoạch triển khai](plans/260921-0822-smart-checkout-final/plan.md)

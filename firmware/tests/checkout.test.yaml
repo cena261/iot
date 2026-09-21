@@ -1,0 +1,86 @@
+name: 'Smart Checkout AC01-AC07 and catalog coverage'
+version: 1
+author: 'Topic 51 Smart Checkout'
+steps:
+  - wait-serial: 'READY'
+
+  # AC01 (source TC01): Blue / Coca Cola.
+  - set-control: { part-id: rfid1, control: card, value: 0 }
+  - set-control: { part-id: rfid1, control: tagPresent, value: 1 }
+  - wait-serial: 'ITEM_ADDED|uid=A1B2C3D4|sku=SP001|qty=1|total=10000'
+  - expect-pin: { part-id: esp32, pin: D25, value: 1 }
+  - expect-pin: { part-id: esp32, pin: D26, value: 0 }
+  - set-control: { part-id: rfid1, control: tagPresent, value: 0 }
+  - delay: 250ms
+
+  # AC02 (source TC02): Green / Oreo.
+  - set-control: { part-id: rfid1, control: card, value: 1 }
+  - set-control: { part-id: rfid1, control: tagPresent, value: 1 }
+  - wait-serial: 'ITEM_ADDED|uid=11223344|sku=SP002|qty=1|total=22000'
+  - set-control: { part-id: rfid1, control: tagPresent, value: 0 }
+  - delay: 250ms
+
+  # AC03 (source TC04 fast side): repeated Green is suppressed.
+  - set-control: { part-id: rfid1, control: tagPresent, value: 1 }
+  - wait-serial: 'DUPLICATE_IGNORED|uid=11223344|total=22000'
+  - set-control: { part-id: rfid1, control: tagPresent, value: 0 }
+
+  # AC04: the same UID is accepted at or beyond 2,000ms.
+  - delay: 2200ms
+  - set-control: { part-id: rfid1, control: tagPresent, value: 1 }
+  - wait-serial: 'ITEM_ADDED|uid=11223344|sku=SP002|qty=2|total=34000'
+  - set-control: { part-id: rfid1, control: tagPresent, value: 0 }
+  - delay: 250ms
+
+  # AC05 (source TC03): Key Fob is the unknown fixture.
+  - set-control: { part-id: rfid1, control: card, value: 5 }
+  - set-control: { part-id: rfid1, control: tagPresent, value: 1 }
+  - wait-serial: 'UNKNOWN_UID|uid=C0FFEE99|total=34000'
+  - expect-pin: { part-id: esp32, pin: D25, value: 0 }
+  - expect-pin: { part-id: esp32, pin: D26, value: 1 }
+  - set-control: { part-id: rfid1, control: tagPresent, value: 0 }
+  - delay: 250ms
+
+  # AC06 (source TC06): checkout and state-synchronized LCD evidence.
+  - set-control: { part-id: confirmButton, control: pressed, value: 1 }
+  - delay: 100ms
+  - set-control: { part-id: confirmButton, control: pressed, value: 0 }
+  - delay: 100ms
+  - wait-serial: 'CHECKOUT_CONFIRMED|total=34000|totalQty=3|distinctItems=2'
+  - wait-serial: 'CHECKOUT_VIEW_READY'
+  - take-screenshot: { part-id: lcd1, save-to: ../../evidence/w03-lcd-checkout.png }
+  - wait-serial: 'CART_RESET|total=0|totalQty=0|distinctItems=0'
+
+  # AC07 (source TC05): confirm on the reset cart.
+  - set-control: { part-id: confirmButton, control: pressed, value: 1 }
+  - delay: 100ms
+  - set-control: { part-id: confirmButton, control: pressed, value: 0 }
+  - delay: 100ms
+  - wait-serial: 'EMPTY_CART|total=0'
+  - expect-pin: { part-id: esp32, pin: D25, value: 0 }
+  - expect-pin: { part-id: esp32, pin: D26, value: 1 }
+
+  # Catalog/UID appendix: Yellow, Red, 7-byte NFC, and repeated unknown.
+  - set-control: { part-id: rfid1, control: card, value: 2 }
+  - set-control: { part-id: rfid1, control: tagPresent, value: 1 }
+  - wait-serial: 'ITEM_ADDED|uid=55667788|sku=SP003|qty=1|total=8000'
+  - set-control: { part-id: rfid1, control: tagPresent, value: 0 }
+  - delay: 250ms
+  - set-control: { part-id: rfid1, control: card, value: 3 }
+  - set-control: { part-id: rfid1, control: tagPresent, value: 1 }
+  - wait-serial: 'ITEM_ADDED|uid=AABBCCDD|sku=SP004|qty=1|total=15000'
+  - set-control: { part-id: rfid1, control: tagPresent, value: 0 }
+  - delay: 250ms
+  - set-control: { part-id: rfid1, control: card, value: 4 }
+  - set-control: { part-id: rfid1, control: tagPresent, value: 1 }
+  - wait-serial: 'ITEM_ADDED|uid=04112233445566|sku=SP005|qty=1|total=20000'
+  - set-control: { part-id: rfid1, control: tagPresent, value: 0 }
+  - delay: 250ms
+  - set-control: { part-id: rfid1, control: card, value: 5 }
+  - set-control: { part-id: rfid1, control: tagPresent, value: 1 }
+  - wait-serial: 'UNKNOWN_UID|uid=C0FFEE99|total=20000'
+  - set-control: { part-id: rfid1, control: tagPresent, value: 0 }
+  - delay: 250ms
+  - set-control: { part-id: rfid1, control: tagPresent, value: 1 }
+  - wait-serial: 'DUPLICATE_IGNORED|uid=C0FFEE99|total=20000'
+  - set-control: { part-id: rfid1, control: tagPresent, value: 0 }
