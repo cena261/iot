@@ -1,0 +1,221 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const core = require('../../middleware/node-red/data/lib/checkout-core.cjs');
+
+const PRODUCTS = {
+  A1B2C3D4: { sku: 'SP001', name: 'Coca Cola', price: 10000 },
+  '11223344': { sku: 'SP002', name: 'Oreo', price: 12000 },
+  '55667788': { sku: 'SP003', name: 'Milk', price: 8000 },
+  AABBCCDD: { sku: 'SP004', name: 'Bread', price: 7000 },
+  '04112233445566': { sku: 'SP005', name: 'Water', price: 5000 },
+};
+const NOW = '2026-09-21T10:00:00+07:00';
+
+function scan(cart, uid, ms) {
+  return core.applyScan(cart, uid, PRODUCTS, ms);
+}
+
+function totalOf(cart) {
+  return core.cartView('test01', cart, NOW).total;
+}
+
+function assertDisplay(display) {
+  assert.ok(display.line1.length <= 16, `line1 too long: ${display.line1}`);
+  assert.ok(display.line2.length <= 16, `line2 too long: ${display.line2}`);
+  assert.ok(Number.isInteger(display.holdMs), 'holdMs must be an integer');
+  assert.ok(display.holdMs > 0 && display.holdMs <= 10000, `holdMs out of range: ${display.holdMs}`);
+}
+
+test('known UID is added with total and a guide-compatible display', () => {
+  const { cart, result, product, display, alert } = scan(undefined, 'A1B2C3D4', 1000);
+  assert.equal(result, 'ADDED');
+  assert.equal(product.sku, 'SP001');
+  assert.equal(totalOf(cart), 10000);
+  assert.equal(cart.state, 'SCANNING');
+  assert.equal(display.type, 'PRODUCT_ADDED');
+  assert.equal(display.line1, 'Coca Cola');
+  assert.equal(display.line2, 'TOTAL 10,000');
+  assert.equal(display.name, 'Coca Cola');
+  assert.equal(display.price, 10000);
+  assert.equal(display.total, 10000);
+  assert.equal(display.holdMs, 10000);
+  assert.equal(alert, undefined);
+  assertDisplay(display);
+});
+
+test('same UID within 2000 ms on the device clock is a duplicate', () => {
+  const first = scan(undefined, 'A1B2C3D4', 1000);
+  const second = scan(first.cart, 'A1B2C3D4', 1300);
+  assert.equal(second.result, 'DUPLICATE');
+  assert.equal(totalOf(second.cart), 10000);
+  assert.equal(second.alert.code, 'DUPLICATE_SCAN');
+  assert.equal(second.display.type, 'DUPLICATE');
+  assertDisplay(second.display);
+});
+
+test('same UID at or beyond 2000 ms is accepted again', () => {
+  const first = scan(undefined, 'A1B2C3D4', 1000);
+  const again = scan(first.cart, 'A1B2C3D4', 3200);
+  assert.equal(again.result, 'ADDED');
+  assert.equal(again.cart.items.SP001.qty, 2);
+  assert.equal(totalOf(again.cart), 20000);
+});
+
+test('a blocked duplicate does not refresh the timestamp', () => {
+  const first = scan(undefined, 'A1B2C3D4', 1000);
+  const blocked = scan(first.cart, 'A1B2C3D4', 2500);
+  assert.equal(blocked.result, 'DUPLICATE');
+  const accepted = scan(blocked.cart, 'A1B2C3D4', 3100);
+  assert.equal(accepted.result, 'ADDED');
+});
+
+test('unknown UID is rejected without changing the total', () => {
+  const first = scan(undefined, 'A1B2C3D4', 1000);
+  const unknown = scan(first.cart, 'C0FFEE99', 1100);
+  assert.equal(unknown.result, 'UNKNOWN');
+  assert.equal(totalOf(unknown.cart), 10000);
+  assert.equal(unknown.alert.code, 'UNKNOWN_UID');
+  assert.equal(unknown.alert.uid, 'C0FFEE99');
+  assert.equal(unknown.display.type, 'UNKNOWN_ITEM');
+  assertDisplay(unknown.display);
+});
+
+test('guide scenario Coca Cola + Oreo + Milk totals 30,000 VND', () => {
+  let cart;
+  let ms = 1000;
+  for (const uid of ['A1B2C3D4', '11223344', '55667788']) {
+    cart = scan(cart, uid, ms).cart;
+    ms += 500;
+  }
+  assert.equal(totalOf(cart), 30000);
+  assert.equal(core.cartView('test01', cart, NOW).totalQty, 3);
+});
+
+test('clearCart empties the cart and resets duplicate timestamps', () => {
+  const first = scan(undefined, 'A1B2C3D4', 1000);
+  const cleared = core.clearCart(first.cart);
+  assert.equal(totalOf(cleared.cart), 0);
+  assert.equal(cleared.display.type, 'CART_CLEARED');
+  assert.equal(cleared.display.holdMs, 1500);
+  assertDisplay(cleared.display);
+  const rescan = scan(cleared.cart, 'A1B2C3D4', 1100);
+  assert.equal(rescan.result, 'ADDED');
+});
+
+test('checkout on an empty cart is rejected with an alert', () => {
+  const { cart, result, order, display, alert } = core.applyCheckout(undefined, 'ORD-20260921-0001', NOW);
+  assert.equal(result, 'EMPTY');
+  assert.equal(order, undefined);
+  assert.equal(totalOf(cart), 0);
+  assert.equal(alert.code, 'EMPTY_CART');
+  assert.equal(display.type, 'EMPTY_CART');
+  assert.equal(display.holdMs, 3000);
+  assertDisplay(display);
+});
+
+test('checkout on a non-empty cart creates an order and resets the cart', () => {
+  let cart = scan(undefined, 'A1B2C3D4', 1000).cart;
+  cart = scan(cart, '11223344', 1500).cart;
+  cart = scan(cart, 'A1B2C3D4', 4000).cart;
+  const { cart: after, result, order, display } = core.applyCheckout(cart, 'ORD-20260921-0007', NOW);
+  assert.equal(result, 'SUCCESS');
+  assert.equal(order.orderId, 'ORD-20260921-0007');
+  assert.equal(order.status, 'SUCCESS');
+  assert.equal(order.total, 32000);
+  assert.equal(order.totalQty, 3);
+  assert.equal(order.itemCount, 2);
+  assert.deepEqual(order.items.map((item) => [item.sku, item.qty, item.subtotal]), [
+    ['SP001', 2, 20000],
+    ['SP002', 1, 12000],
+  ]);
+  assert.equal(order.ts, NOW);
+  assert.equal(totalOf(after), 0);
+  assert.equal(after.state, 'IDLE');
+  assert.deepEqual(after.lastScan, {});
+  assert.equal(display.type, 'CHECKOUT_OK');
+  assert.equal(display.line2, 'TOTAL 32,000');
+  assert.equal(display.holdMs, 3000);
+  assertDisplay(display);
+});
+
+test('nextOrderId increments within a day and restarts on a new date', () => {
+  const first = core.nextOrderId(undefined, '20260921');
+  assert.equal(first.orderId, 'ORD-20260921-0001');
+  const second = core.nextOrderId(first.seqState, '20260921');
+  assert.equal(second.orderId, 'ORD-20260921-0002');
+  const nextDay = core.nextOrderId(second.seqState, '20260922');
+  assert.equal(nextDay.orderId, 'ORD-20260922-0001');
+});
+
+test('validateEvent accepts well-formed device events', () => {
+  assert.deepEqual(
+    core.validateEvent('smartcheckout/test01/rfid', { deviceId: 'test01', uid: 'A1B2C3D4', ms: 1 }),
+    { ok: true, deviceId: 'test01', leaf: 'rfid' },
+  );
+  assert.equal(core.validateEvent('smartcheckout/test01/sensor', { type: 'button', value: 'confirm' }).ok, true);
+  assert.equal(core.validateEvent('smartcheckout/test01/request', { action: 'clear' }).ok, true);
+  assert.equal(core.validateEvent('smartcheckout/test01/rfid', { uid: '04112233445566' }).ok, true);
+});
+
+test('validateEvent rejects malformed events', () => {
+  const rejects = [
+    ['smartcheckout/test01/rfid', null],
+    ['smartcheckout/test01/rfid', {}],
+    ['smartcheckout/sys/rfid', { uid: 'A1B2C3D4' }],
+    ['smartcheckout/__proto__/rfid', { uid: 'A1B2C3D4' }],
+    ['smartcheckout/constructor/rfid', { uid: 'A1B2C3D4' }],
+    ['smartcheckout/test01/rfid', { uid: 'a1b2c3d4' }],
+    ['smartcheckout/test01/rfid', { uid: 'A1B2C3' }],
+    ['smartcheckout/test01/rfid', { uid: 'zz' }],
+    ['smartcheckout/test01/rfid', { deviceId: 'checkout01', uid: 'A1B2C3D4' }],
+    ['smartcheckout/test01/request', { action: 'drop-table' }],
+    ['smartcheckout/test01/unknown', { uid: 'A1B2C3D4' }],
+  ];
+  for (const [topic, payload] of rejects) {
+    const result = core.validateEvent(topic, payload);
+    assert.equal(result.ok, false, `${topic} ${JSON.stringify(payload)} should be rejected`);
+    assert.ok(result.reason, 'a rejection carries a reason');
+  }
+});
+
+test('money formatting for LCD and dashboard', () => {
+  assert.equal(core.lcdTotal(30000), 'TOTAL 30,000');
+  assert.equal(core.lcdTotal(0), 'TOTAL 0');
+  assert.ok(core.lcdTotal(9999999).length <= 16);
+  assert.equal(core.formatVnd(30000), '30.000 đ');
+  assert.equal(core.formatVnd(1234567), '1.234.567 đ');
+});
+
+test('cartView lists items with subtotals and totals', () => {
+  const cart = scan(undefined, 'A1B2C3D4', 1000).cart;
+  const view = core.cartView('test01', cart, NOW);
+  assert.deepEqual(view, {
+    deviceId: 'test01',
+    items: [{ sku: 'SP001', name: 'Coca Cola', qty: 1, price: 10000, subtotal: 10000 }],
+    totalQty: 1,
+    total: 10000,
+    state: 'SCANNING',
+    updatedAt: NOW,
+  });
+  assert.deepEqual(core.cartView('test01', undefined, NOW).items, []);
+});
+
+test('logLine puts timestamp, device and event first', () => {
+  assert.deepEqual(core.logLine('test01', 'ITEM_ADDED', { sku: 'SP001', total: 10000 }, NOW), {
+    ts: NOW,
+    deviceId: 'test01',
+    event: 'ITEM_ADDED',
+    sku: 'SP001',
+    total: 10000,
+  });
+});
+
+test('applyScan does not mutate the input cart', () => {
+  const first = scan(undefined, 'A1B2C3D4', 1000);
+  const snapshot = JSON.stringify(first.cart);
+  scan(first.cart, '11223344', 1200);
+  assert.equal(JSON.stringify(first.cart), snapshot);
+});
