@@ -59,7 +59,7 @@ Field rules:
 | Create | `firmware/src/ca_cert.h` | ISRG Root X1 PEM raw string from `certs/isrgrootx1.pem` |
 | Create | `firmware/src/mqtt_link.h`, `firmware/src/mqtt_link.cpp` | Wi-Fi, NTP, TLS, connect/LWT, reconnect with backoff 1 s → 2 s → 5 s cap, publish helpers, JSON dispatch |
 | Modify | `firmware/src/main.cpp` | keep W3 logic; `mqttLink.loop()`; publish events; `command` + `display` handlers |
-| Modify | `firmware/diagram.json` | PIR `pir1` attrs `{"delayTime":"1","inhibitTime":"0.1"}` on GPIO33 (or `irSensor` pushbutton if `PIR_CONTROL=none`) |
+| Modify | `firmware/diagram.json` | `irSensor` `wokwi-pushbutton` labelled "IR" on GPIO33, active-low (`PIR_CONTROL=none`, see `docs/decisions/connectivity-spike.md`); scenario control `pressed` |
 | Create | `firmware/tests/w04-connected.test.yaml` | scenario |
 | Create | `scripts/test-connected.sh` | sim + MQTT capture + downlink injection |
 | Create | `docs/mqtt-topics.md` | contract above, Vietnamese explanations |
@@ -92,7 +92,7 @@ Field rules:
 - **Steps:**
   1. In `readRfid()` after normalization: publish `rfid` with `seq`, `ms=millis()`, print `TX|rfid|…|`, then run the existing local `handleUid`.
   2. On Confirm: publish `sensor` button, print `TX|sensor|…|`, then existing `handleCheckout`.
-  3. GPIO33 rising edge (PIR/IR): publish `sensor` `ir` value 1; falling edge value 0.
+  3. GPIO33 (IR pushbutton, `INPUT_PULLUP`, active-low, debounced like `readConfirmPress()`): stable LOW (pressed) → publish `sensor` `ir` value 1; stable HIGH (released) → value 0.
   4. `command`: `ping` → republish status; `beep` → `setFeedback(true, 300)`; `reconnect` → `mqttLink.dropForTest()` (clean disconnect, reconnect path runs).
   5. `display`: render `line1`/`line2` via `printPaddedLine`, set LED/beep, READY after `holdMs`; print `RX|display|…|`.
 - **Verify:** the Task 3.2 build command exits 0 and prints `SUCCESS`.
