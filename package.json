@@ -4,7 +4,8 @@
   "type": "module",
   "scripts": {
     "test:unit": "node --test --test-reporter=tap \"tests/unit/**/*.test.mjs\"",
-    "test:middleware": "node --env-file=.env --test --test-reporter=tap \"tests/middleware/**/*.test.mjs\""
+    "test:middleware": "node --env-file=.env --test --test-reporter=tap \"tests/middleware/**/*.test.mjs\"",
+    "test:dashboard": "node --env-file=.env --test --test-reporter=tap \"tests/dashboard/**/*.test.mjs\""
   },
   "devDependencies": {
     "mqtt": "5.16.0"

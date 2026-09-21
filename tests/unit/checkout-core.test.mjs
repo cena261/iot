@@ -219,3 +219,45 @@ test('applyScan does not mutate the input cart', () => {
   scan(first.cart, '11223344', 1200);
   assert.equal(JSON.stringify(first.cart), snapshot);
 });
+
+test('dashboardRows formats the cart table in Vietnamese', () => {
+  let cart = scan(undefined, 'A1B2C3D4', 1000).cart;
+  cart = scan(cart, 'A1B2C3D4', 4000).cart;
+  assert.deepEqual(core.dashboardRows(core.cartView('checkout01', cart, NOW)), [
+    { 'Sản phẩm': 'Coca Cola', SL: 2, 'Đơn giá': '10.000 đ', 'Thành tiền': '20.000 đ' },
+  ]);
+  assert.deepEqual(core.dashboardRows(core.cartView('checkout01', undefined, NOW)), []);
+});
+
+function guideOrder() {
+  let cart;
+  let ms = 1000;
+  for (const uid of ['A1B2C3D4', '11223344', '55667788']) {
+    cart = scan(cart, uid, ms).cart;
+    ms += 500;
+  }
+  // 13:05:09 UTC is 20:05:09 in Vietnam.
+  return core.applyCheckout(cart, 'ORD-20260921-0003', '2026-09-21T13:05:09.000Z').order;
+}
+
+test('orderRow summarises a checkout in Vietnam time', () => {
+  assert.deepEqual(core.orderRow(guideOrder()), {
+    'Mã': 'ORD-20260921-0003',
+    'Giờ': '20:05:09',
+    SL: 3,
+    'Tổng': '30.000 đ',
+  });
+});
+
+test('receiptLines renders the simulated receipt', () => {
+  const lines = core.receiptLines(guideOrder());
+  assert.ok(lines.includes('Mã đơn: ORD-20260921-0003'), lines.join('\n'));
+  assert.ok(lines.includes('Coca Cola x1 10.000 đ'));
+  assert.ok(lines.includes('Oreo x1 12.000 đ'));
+  assert.ok(lines.includes('Milk x1 8.000 đ'));
+  assert.ok(lines.includes('TỔNG 30.000 đ'));
+});
+
+test('vnTime shows Vietnam local time', () => {
+  assert.equal(core.vnTime('2026-09-21T17:30:00.000Z'), '00:30:00');
+});
