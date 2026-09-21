@@ -1,3 +1,7 @@
+// Smart Checkout edge device (week 5): reads RFID, the Confirm button and the
+// IR input, publishes them over MQTT, and renders what the Node-RED middleware
+// sends back on `display`. Product lookup, cart, duplicate filtering and
+// checkout live in the middleware.
 #include <Arduino.h>
 #include <LiquidCrystal_I2C.h>
 #include <MFRC522.h>
@@ -18,55 +22,21 @@ constexpr uint8_t BUZZER_PIN = AppConfig::BUZZER_PIN;
 constexpr uint8_t BUZZER_CHANNEL = AppConfig::BUZZER_CHANNEL;
 constexpr uint8_t CONFIRM_BUTTON_PIN = AppConfig::CONFIRM_BUTTON_PIN;
 constexpr uint8_t IR_SENSOR_PIN = AppConfig::IR_SENSOR_PIN;
-constexpr uint32_t DUPLICATE_WINDOW_MS = 2000;
 constexpr uint32_t BUTTON_DEBOUNCE_MS = 50;
-constexpr uint32_t CHECKOUT_VIEW_MS = 1500;
-constexpr uint8_t MAX_CART_ITEMS = 5;
-constexpr uint8_t MAX_UID_STAMPS = 8;
+constexpr uint32_t OFFLINE_FEEDBACK_MS = 900;
 constexpr size_t MAX_UID_LENGTH = 14;
-
-struct Product {
-  const char *uid;
-  const char *sku;
-  const char *name;
-  uint32_t priceVnd;
-};
-
-struct CartItem {
-  const Product *product;
-  uint16_t quantity;
-};
-
-struct UidStamp {
-  char uid[MAX_UID_LENGTH + 1];
-  uint32_t processedAt;
-  bool used;
-};
-
-const Product PRODUCTS[] = {
-    {"A1B2C3D4", "SP001", "Coca Cola", 10000},
-    {"11223344", "SP002", "Oreo", 12000},
-    {"55667788", "SP003", "Milk", 8000},
-    {"AABBCCDD", "SP004", "Bread", 7000},
-    {"04112233445566", "SP005", "Water", 5000},
-};
 
 MFRC522 rfid(RFID_SS_PIN, RFID_RST_PIN);
 LiquidCrystal_I2C lcd(0x27, 16, 2);
 MqttLink mqttLink;
-CartItem cart[MAX_CART_ITEMS] = {};
-UidStamp uidStamps[MAX_UID_STAMPS] = {};
-uint8_t cartRows = 0;
-uint16_t totalQuantity = 0;
-uint32_t cartTotalVnd = 0;
 uint32_t feedbackEndsAt = 0;
 uint32_t buzzerEndsAt = 0;
-uint32_t checkoutResetAt = 0;
 bool feedbackActive = false;
 bool buzzerActive = false;
-bool checkoutPending = false;
 bool remoteDisplayActive = false;
 uint32_t remoteDisplayResetAt = 0;
+bool localScreenActive = false;
+uint32_t localScreenResetAt = 0;
 uint32_t inputSequence = 0;
 
 void printPaddedLine(const char *text, uint8_t row) {
@@ -82,35 +52,18 @@ void printPaddedLine(const char *text, uint8_t row) {
 
 void showReady() {
   remoteDisplayActive = false;  // a local screen replaces any remote hold
+  localScreenActive = false;
   printPaddedLine("SMART CHECKOUT", 0);
   printPaddedLine("SCAN ITEM", 1);
 }
 
-void showItemAdded(const Product &product, uint16_t quantity) {
+// Shown when an input cannot reach the middleware; returns to READY on its own.
+void showOffline() {
   remoteDisplayActive = false;  // a local screen replaces any remote hold
-  char summary[17];
-  snprintf(summary, sizeof(summary), "Q%u T%lu", quantity,
-           static_cast<unsigned long>(cartTotalVnd));
-  printPaddedLine(product.name, 0);
-  printPaddedLine(summary, 1);
-}
-
-void showError(const char *message) {
-  remoteDisplayActive = false;  // a local screen replaces any remote hold
-  char summary[17];
-  snprintf(summary, sizeof(summary), "TOTAL %lu",
-           static_cast<unsigned long>(cartTotalVnd));
-  printPaddedLine(message, 0);
-  printPaddedLine(summary, 1);
-}
-
-void showCheckout(uint32_t total, uint16_t quantity) {
-  remoteDisplayActive = false;  // a local screen replaces any remote hold
-  char summary[17];
-  snprintf(summary, sizeof(summary), "Q%u T%lu", quantity,
-           static_cast<unsigned long>(total));
-  printPaddedLine("CHECKOUT OK", 0);
-  printPaddedLine(summary, 1);
+  localScreenActive = true;
+  localScreenResetAt = millis() + OFFLINE_FEEDBACK_MS;
+  printPaddedLine("OFFLINE", 0);
+  printPaddedLine("PLEASE WAIT", 1);
 }
 
 void setFeedback(bool success, uint32_t durationMs) {
@@ -170,6 +123,7 @@ void handleMqttCommand(const char *command) {
 }
 
 void handleMqttDisplay(const DisplayMessage &message) {
+  localScreenActive = false;
   printPaddedLine(message.line1, 0);
   printPaddedLine(message.line2, 1);
   applyRemoteFeedback(message);
@@ -188,13 +142,22 @@ void handleMqttDisplay(const DisplayMessage &message) {
                 static_cast<unsigned long>(millis()));
 }
 
-void updateRemoteDisplay() {
-  if (!remoteDisplayActive ||
-      static_cast<int32_t>(millis() - remoteDisplayResetAt) < 0) {
-    return;
+void updateScreens() {
+  if (remoteDisplayActive &&
+      static_cast<int32_t>(millis() - remoteDisplayResetAt) >= 0) {
+    showReady();
   }
-  remoteDisplayActive = false;
-  showReady();
+  if (localScreenActive &&
+      static_cast<int32_t>(millis() - localScreenResetAt) >= 0) {
+    showReady();
+  }
+}
+
+// Inputs are never queued while offline; the customer retries once linked.
+void rejectOffline(const char *input) {
+  showOffline();
+  setFeedback(false, OFFLINE_FEEDBACK_MS);
+  Serial.printf("%s_REJECTED|reason=offline|\n", input);
 }
 
 void canonicalizeWokwiUid(char *uid, size_t uidSize) {
@@ -217,99 +180,6 @@ void normalizeUid(const MFRC522::Uid &rawUid, char *destination,
     destination[output++] = UID_HEX_DIGITS[rawUid.uidByte[index] & 0x0F];
   }
   destination[output] = '\0';
-}
-
-const Product *findProduct(const char *uid) {
-  for (const Product &product : PRODUCTS) {
-    if (strcmp(product.uid, uid) == 0) {
-      return &product;
-    }
-  }
-  return nullptr;
-}
-
-bool isDuplicate(const char *uid, uint32_t now) {
-  int8_t freeIndex = -1;
-  uint8_t oldestIndex = 0;
-  uint32_t oldestAge = 0;
-  for (uint8_t index = 0; index < MAX_UID_STAMPS; ++index) {
-    UidStamp &stamp = uidStamps[index];
-    if (!stamp.used) {
-      if (freeIndex < 0) freeIndex = index;
-      continue;
-    }
-    if (strcmp(stamp.uid, uid) == 0) {
-      if (now - stamp.processedAt < DUPLICATE_WINDOW_MS) return true;
-      stamp.processedAt = now;
-      return false;
-    }
-    const uint32_t age = now - stamp.processedAt;
-    if (age >= oldestAge) {
-      oldestAge = age;
-      oldestIndex = index;
-    }
-  }
-  const uint8_t target = freeIndex >= 0 ? static_cast<uint8_t>(freeIndex)
-                                        : oldestIndex;
-  strncpy(uidStamps[target].uid, uid, MAX_UID_LENGTH);
-  uidStamps[target].uid[MAX_UID_LENGTH] = '\0';
-  uidStamps[target].processedAt = now;
-  uidStamps[target].used = true;
-  return false;
-}
-
-uint16_t addProduct(const Product &product) {
-  for (uint8_t index = 0; index < cartRows; ++index) {
-    if (cart[index].product == &product) {
-      ++cart[index].quantity;
-      ++totalQuantity;
-      cartTotalVnd += product.priceVnd;
-      return cart[index].quantity;
-    }
-  }
-  if (cartRows >= MAX_CART_ITEMS) return 0;
-  cart[cartRows] = {&product, 1};
-  ++cartRows;
-  ++totalQuantity;
-  cartTotalVnd += product.priceVnd;
-  return 1;
-}
-
-void clearCart() {
-  memset(cart, 0, sizeof(cart));
-  memset(uidStamps, 0, sizeof(uidStamps));
-  cartRows = 0;
-  totalQuantity = 0;
-  cartTotalVnd = 0;
-}
-
-void handleUid(const char *uid) {
-  if (isDuplicate(uid, millis())) {
-    showError("DUPLICATE");
-    setFeedback(false, 700);
-    Serial.printf("DUPLICATE_IGNORED|uid=%s|total=%lu\n", uid,
-                  static_cast<unsigned long>(cartTotalVnd));
-    return;
-  }
-  const Product *product = findProduct(uid);
-  if (product == nullptr) {
-    showError("UNKNOWN UID");
-    setFeedback(false, 900);
-    Serial.printf("UNKNOWN_UID|uid=%s|total=%lu\n", uid,
-                  static_cast<unsigned long>(cartTotalVnd));
-    return;
-  }
-  const uint16_t rowQuantity = addProduct(*product);
-  if (rowQuantity == 0) {
-    showError("CART FULL");
-    setFeedback(false, 900);
-    return;
-  }
-  showItemAdded(*product, rowQuantity);
-  setFeedback(true, 700);
-  Serial.printf("ITEM_ADDED|uid=%s|sku=%s|qty=%u|total=%lu\n", uid,
-                product->sku, rowQuantity,
-                static_cast<unsigned long>(cartTotalVnd));
 }
 
 bool readConfirmPress() {
@@ -364,42 +234,15 @@ void publishIrChange(int value) {
 void publishConfirm() {
   const uint32_t inputMs = millis();
   const uint32_t sequence = inputSequence + 1;
-  if (!mqttLink.publishSensor("button", "confirm", sequence, inputMs)) return;
+  if (!mqttLink.publishSensor("button", "confirm", sequence, inputMs)) {
+    rejectOffline("CONFIRM");
+    return;
+  }
   inputSequence = sequence;
   Serial.printf(
       "TX|sensor|type=button|value=confirm|seq=%lu|ms=%lu|\n",
       static_cast<unsigned long>(sequence),
       static_cast<unsigned long>(inputMs));
-}
-
-void handleCheckout() {
-  if (cartRows == 0) {
-    showError("EMPTY CART");
-    setFeedback(false, 900);
-    Serial.println("EMPTY_CART|total=0");
-    return;
-  }
-  const uint32_t confirmedTotal = cartTotalVnd;
-  const uint16_t confirmedQuantity = totalQuantity;
-  const uint8_t confirmedRows = cartRows;
-  showCheckout(confirmedTotal, confirmedQuantity);
-  setFeedback(true, CHECKOUT_VIEW_MS);
-  checkoutResetAt = millis() + CHECKOUT_VIEW_MS;
-  checkoutPending = true;
-  Serial.printf(
-      "CHECKOUT_CONFIRMED|total=%lu|totalQty=%u|distinctItems=%u\n",
-      static_cast<unsigned long>(confirmedTotal), confirmedQuantity,
-      confirmedRows);
-  Serial.println("CHECKOUT_VIEW_READY");
-}
-
-void updateCheckout() {
-  if (!checkoutPending || static_cast<int32_t>(millis() - checkoutResetAt) < 0)
-    return;
-  clearCart();
-  checkoutPending = false;
-  showReady();
-  Serial.println("CART_RESET|total=0|totalQty=0|distinctItems=0");
 }
 
 void readRfid() {
@@ -414,8 +257,9 @@ void readRfid() {
     Serial.printf("TX|rfid|uid=%s|seq=%lu|ms=%lu|\n", uid,
                   static_cast<unsigned long>(sequence),
                   static_cast<unsigned long>(inputMs));
+  } else {
+    rejectOffline("SCAN");
   }
-  handleUid(uid);
   rfid.PICC_HaltA();
   rfid.PCD_StopCrypto1();
 }
@@ -445,14 +289,9 @@ void setup() {
 void loop() {
   mqttLink.loop();
   updateFeedback();
-  updateCheckout();
-  updateRemoteDisplay();
-  if (checkoutPending) return;
+  updateScreens();
   readRfid();
   int irValue = 0;
   if (readIrChange(irValue)) publishIrChange(irValue);
-  if (readConfirmPress()) {
-    publishConfirm();
-    handleCheckout();
-  }
+  if (readConfirmPress()) publishConfirm();
 }

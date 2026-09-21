@@ -1,0 +1,38 @@
+name: 'Smart Checkout W5 device <-> Node-RED round trip'
+version: 1
+author: 'Topic 51 Smart Checkout'
+# Needs Node-RED running (./scripts/middleware.sh up) and an empty cart
+# (run through: ./scripts/test-firmware.sh --clear-cart tests/w05-middleware.test.yaml).
+steps:
+  - wait-serial: 'MQTT_OK|reconnects=0|'
+
+  # Known product: Node-RED looks up the UID and returns the running total.
+  - set-control: { part-id: rfid1, control: card, value: 0 }
+  - set-control: { part-id: rfid1, control: tagPresent, value: 1 }
+  - wait-serial: 'RX|display|type=PRODUCT_ADDED|line1=Coca Cola|line2=TOTAL 10,000|'
+  - set-control: { part-id: rfid1, control: tagPresent, value: 0 }
+  - delay: 250ms
+
+  - set-control: { part-id: rfid1, control: card, value: 1 }
+  - set-control: { part-id: rfid1, control: tagPresent, value: 1 }
+  - wait-serial: 'RX|display|type=PRODUCT_ADDED|line1=Oreo|line2=TOTAL 22,000|'
+  - set-control: { part-id: rfid1, control: tagPresent, value: 0 }
+  - delay: 250ms
+
+  # Unknown UID (Key Fob): rejected by the middleware rule.
+  - set-control: { part-id: rfid1, control: card, value: 5 }
+  - set-control: { part-id: rfid1, control: tagPresent, value: 1 }
+  - wait-serial: 'RX|display|type=UNKNOWN_ITEM|'
+  - set-control: { part-id: rfid1, control: tagPresent, value: 0 }
+  - delay: 250ms
+
+  # Confirm with items -> checkout; Confirm again -> empty cart rejected.
+  - set-control: { part-id: confirmButton, control: pressed, value: 1 }
+  - delay: 100ms
+  - set-control: { part-id: confirmButton, control: pressed, value: 0 }
+  - wait-serial: 'RX|display|type=CHECKOUT_OK|'
+  - delay: 250ms
+  - set-control: { part-id: confirmButton, control: pressed, value: 1 }
+  - delay: 100ms
+  - set-control: { part-id: confirmButton, control: pressed, value: 0 }
+  - wait-serial: 'RX|display|type=EMPTY_CART|'

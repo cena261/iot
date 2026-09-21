@@ -4,11 +4,10 @@ author: 'Topic 51 Smart Checkout'
 steps:
   - wait-serial: 'MQTT_OK|reconnects=0|'
 
-  # Uplink RFID while preserving the W3 local-cart result.
+  # Uplink RFID (the cart itself lives in Node-RED since week 5).
   - set-control: { part-id: rfid1, control: card, value: 0 }
   - set-control: { part-id: rfid1, control: tagPresent, value: 1 }
   - wait-serial: 'TX|rfid|uid=A1B2C3D4|seq=1|'
-  - wait-serial: 'ITEM_ADDED|uid=A1B2C3D4|sku=SP001|qty=1|total=10000'
   - set-control: { part-id: rfid1, control: tagPresent, value: 0 }
 
   # Phase-2 fallback: active-low pushbutton represents the IR sensor.
@@ -17,12 +16,11 @@ steps:
   - set-control: { part-id: irSensor, control: pressed, value: 0 }
   - wait-serial: 'TX|sensor|type=ir|value=0|'
 
-  # Confirm publishes a sensor event, then keeps the W3 checkout behavior.
+  # Confirm publishes a sensor event.
   - set-control: { part-id: confirmButton, control: pressed, value: 1 }
   - delay: 100ms
   - set-control: { part-id: confirmButton, control: pressed, value: 0 }
   - wait-serial: 'TX|sensor|type=button|value=confirm|'
-  - wait-serial: 'CHECKOUT_CONFIRMED|total=10000|totalQty=1|distinctItems=1'
 
   # Network downlink and one event-triggered reconnect.
   - wait-serial: 'RX|command|cmd=ping|'
