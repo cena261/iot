@@ -24,6 +24,8 @@ constexpr uint8_t CONFIRM_BUTTON_PIN = AppConfig::CONFIRM_BUTTON_PIN;
 constexpr uint8_t IR_SENSOR_PIN = AppConfig::IR_SENSOR_PIN;
 constexpr uint32_t BUTTON_DEBOUNCE_MS = 50;
 constexpr uint32_t OFFLINE_FEEDBACK_MS = 900;
+// The LCD text may hold for up to 10 s, but the LED only flashes, as in week 3.
+constexpr uint32_t REMOTE_LED_MAX_MS = 1000;
 constexpr size_t MAX_UID_LENGTH = 14;
 
 MFRC522 rfid(RFID_SS_PIN, RFID_RST_PIN);
@@ -93,8 +95,10 @@ void applyRemoteFeedback(const DisplayMessage &message) {
   const bool red = strcmp(message.led, "red") == 0;
   digitalWrite(GREEN_LED_PIN, green ? HIGH : LOW);
   digitalWrite(RED_LED_PIN, red ? HIGH : LOW);
-  feedbackActive = (green || red) && message.holdMs > 0;
-  feedbackEndsAt = millis() + message.holdMs;
+  const uint32_t ledMs =
+      message.holdMs < REMOTE_LED_MAX_MS ? message.holdMs : REMOTE_LED_MAX_MS;
+  feedbackActive = (green || red) && ledMs > 0;
+  feedbackEndsAt = millis() + ledMs;
 
   const bool beepOk = strcmp(message.beep, "ok") == 0;
   const bool beepError = strcmp(message.beep, "error") == 0;

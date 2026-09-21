@@ -20,6 +20,8 @@ services:
       # Node-RED only substitutes a property whose whole value is ${VAR},
       # so the MQTT client id is assembled here.
       NODE_RED_CLIENT_ID: n18-nodered-${NODE_RED_INSTANCE:?NODE_RED_INSTANCE missing in .env}
+      DASHBOARD_USER: ${DASHBOARD_USER:?DASHBOARD_USER missing in .env}
+      DASHBOARD_HASH: ${DASHBOARD_HASH:?DASHBOARD_HASH missing in .env}
       DEVICE_ID: ${DEVICE_ID:-checkout01}
       TZ: Asia/Ho_Chi_Minh
     restart: "no"

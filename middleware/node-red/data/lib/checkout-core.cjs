@@ -196,6 +196,54 @@ function validateEvent(topic, payload) {
   return { ok: true, deviceId, leaf };
 }
 
+// Dashboard helpers (Vietnamese labels, money as 30.000 đ, time in Vietnam).
+const VN_TIME = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Asia/Ho_Chi_Minh',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hour12: false,
+});
+const VN_DATE = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Asia/Ho_Chi_Minh',
+  day: '2-digit',
+  month: '2-digit',
+  year: 'numeric',
+});
+
+function vnTime(value) {
+  return VN_TIME.format(new Date(value));
+}
+
+function dashboardRows(view) {
+  return view.items.map((item) => ({
+    'Sản phẩm': item.name,
+    SL: item.qty,
+    'Đơn giá': formatVnd(item.price),
+    'Thành tiền': formatVnd(item.subtotal),
+  }));
+}
+
+function orderRow(order) {
+  return {
+    'Mã': order.orderId,
+    'Giờ': vnTime(order.ts),
+    SL: order.totalQty,
+    'Tổng': formatVnd(order.total),
+  };
+}
+
+function receiptLines(order) {
+  const at = new Date(order.ts);
+  return [
+    'SMART CHECKOUT - HÓA ĐƠN MÔ PHỎNG',
+    `Mã đơn: ${order.orderId}`,
+    `Thời gian: ${VN_DATE.format(at)} ${VN_TIME.format(at)}`,
+    ...order.items.map((item) => `${item.name} x${item.qty} ${formatVnd(item.subtotal)}`),
+    `TỔNG ${formatVnd(order.total)}`,
+  ];
+}
+
 function logLine(deviceId, event, fields, nowIso) {
   return { ts: nowIso, deviceId, event, ...fields };
 }
@@ -211,4 +259,8 @@ module.exports = {
   lcdTotal,
   validateEvent,
   logLine,
+  vnTime,
+  dashboardRows,
+  orderRow,
+  receiptLines,
 };
