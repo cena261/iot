@@ -1,7 +1,7 @@
 ---
 phase: 2
 title: "Tool setup and connectivity spike"
-status: pending
+status: completed
 priority: P1
 effort: "2h"
 dependencies: [1]
@@ -24,13 +24,13 @@ Write a Vietnamese setup guide and tool evaluation for the instructor's tool lis
 ## Key insights
 
 - Wokwi public gateway is free and egresses from Wokwi's cloud; the private gateway is paid → not used. The compiled firmware (with the device MQTT password) is uploaded to Wokwi's cloud on every run, so the device credential must be topic-scoped and rotated after grading.
-- HiveMQ Cloud Serverless: TLS-only (8883 MQTT, 8884 WSS), per-credential username/password with one topic-filter permission each, no anonymous.
+- HiveMQ Cloud Serverless: TLS-only (8883 MQTT, 8884 WSS), per-credential username/password, no anonymous. **Free tier has no per-topic permission** (confirmed 2026-09-21); every credential reaches every topic. User decision (option A): keep three role credentials, dedicated cluster, rotate the device password after grading, document the limitation.
 - ESP32 TLS needs ISRG Root X1 (`setCACert`) and a correct clock (`configTime` before connecting).
 - `wokwi-pir-motion-sensor` defaults `delayTime` 5 s, `inhibitTime` 1.2 s; set `delayTime: "1"`, `inhibitTime: "0.1"` so repeated triggers produce new rising edges. The scenario control name is unverified.
 - Node-RED env substitution in credential fields is confirmed by source (`@node-red/runtime@4.1.15 lib/nodes/index.js:102-106`, reported by the red-team); no spike needed.
 - macOS has no `/etc/ssl/certs`; use `--cafile certs/isrgrootx1.pem`.
 
-## HiveMQ credentials (topic-scoped)
+## HiveMQ credentials (per role; topic column is convention only, not enforced)
 
 | Username | Used by | Permission (Publish + Subscribe) |
 |---|---|---|
@@ -129,11 +129,11 @@ Passwords: generated, 24+ chars from `A-Z a-z 0-9 _ -` only (`openssl rand -base
 ## Risks
 
 - Slow TLS handshake: timeout 90 s; persistent `MQTT_FAIL|rc=-2` after `NTP_OK` → Failure Protocol (never switch to `setInsecure()` silently).
-- `MQTT_FAIL|rc=5` (not authorized) → check the credential's topic filter covers `smartcheckout/checkout01/#`.
+- `MQTT_FAIL|rc=5` (not authorized) → check the `.env` username/password match the HiveMQ credential.
 
 ## Security
 
-- Device credential is exposed to Wokwi's cloud (compiled into firmware) → topic-scoped to one device; rotate after grading (noted in `docs/setup-guide.md`).
+- Device credential is exposed to Wokwi's cloud (compiled into firmware) → not topic-scoped on the free tier (accepted, option A); rotate after grading (noted in `docs/setup-guide.md`).
 - Retained test messages are cleared after the spike.
 
 ## Failure Protocol

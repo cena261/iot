@@ -1,0 +1,106 @@
+# Hướng dẫn cài đặt – Smart Checkout
+
+Làm lần lượt từng mục. Mỗi mục kết thúc bằng dòng **Kiểm tra thành công**: nếu chưa đạt thì chưa sang mục sau. Các tuần sau sẽ bổ sung thêm mục (Node-RED, dashboard…).
+
+> Quy tắc bảo mật chung: không bao giờ dán mật khẩu, token hay nội dung file `.env` vào chat, issue, báo cáo hoặc ảnh chụp màn hình.
+
+## 1. Công cụ nền
+
+1. Cài [Homebrew](https://brew.sh), sau đó `brew install git`.
+2. Python 3.9 trở lên: `python3 --version`.
+3. [Docker Desktop](https://www.docker.com/products/docker-desktop/) (dùng từ tuần 5 để chạy Node-RED).
+4. VS Code với hai extension **PlatformIO IDE** và **Wokwi Simulator**.
+5. Clone repo, tạo môi trường Python và cài hook kiểm tra bí mật:
+
+   ```bash
+   git clone https://github.com/cena261/iot.git && cd iot
+   python3 -m venv .venv
+   .venv/bin/python -m pip install platformio==6.2.0
+   ./scripts/install-hooks.sh
+   ```
+
+**Kiểm tra thành công:** `./scripts/install-hooks.sh` in `HOOKS_INSTALLED` và `.venv/bin/pio --version` in `6.2.0`.
+
+## 2. Wokwi
+
+1. Tạo tài khoản tại <https://wokwi.com>.
+2. Tạo CI token tại <https://wokwi.com/dashboard/ci>.
+3. Cài Wokwi CLI đúng phiên bản `0.27.1` (`curl -L https://wokwi.com/ci/install.sh | sh`, sau đó kiểm tra `wokwi-cli --version`). Nếu CLI không nằm ở `/Users/cena/bin/wokwi-cli`, đặt `export WOKWI_CLI_BIN=/đường/dẫn/wokwi-cli`.
+4. Lưu token vào Keychain (lệnh sẽ tự hỏi token, không gõ token vào dòng lệnh):
+
+   ```bash
+   security add-generic-password -a "$(id -un)" -s WOKWI_CLI_TOKEN -w
+   ```
+
+5. Xem hạn mức phút CI mỗi tháng trong trang dashboard/billing của Wokwi và ghi lại (nhóm dùng số này để chia ngân sách chạy test trong `docs/decisions/connectivity-spike.md`).
+
+**Kiểm tra thành công:** `./scripts/test-firmware.sh tests/checkout.test.yaml` in `TEST_FIRMWARE_OK|scenario=tests/checkout.test.yaml`.
+
+## 3. HiveMQ Cloud
+
+1. Vào <https://www.hivemq.com> → **Start Free** → đăng ký và xác nhận email.
+2. Bấm **Create Serverless Cluster** (gói miễn phí).
+3. Mở cluster → tab **Overview**: ghi lại **host** (dạng `xxxxxxxx.s1.eu.hivemq.cloud`) và cổng TLS **8883**.
+4. Tab **Access Management** → **Add Credentials**, tạo đúng 3 credential, mỗi cái có quyền **Publish and Subscribe**. Gói miễn phí không có ô topic filter, nên credential nào cũng dùng được mọi topic; cột cuối chỉ ghi topic mà vai trò đó *được phép dùng theo quy ước của nhóm*:
+
+   | Username | Dùng cho | Topic dùng theo quy ước |
+   |---|---|---|
+   | `n18-checkout01` | firmware ESP32 | `smartcheckout/checkout01/#` |
+   | `n18-nodered` | Node-RED | `smartcheckout/#` |
+   | `n18-tester` | script, test, lệnh mosquitto | `smartcheckout/#` |
+
+5. Tạo mỗi mật khẩu bằng lệnh sau (28 ký tự, chỉ gồm `A-Z a-z 0-9 _ -`), dán vào HiveMQ và vào `.env` ngay (HiveMQ chỉ hiện một lần):
+
+   ```bash
+   openssl rand -base64 48 | tr -dc 'A-Za-z0-9_-' | head -c 28; echo
+   ```
+
+6. Thử nhanh ở tab **Web Client**: đăng nhập bằng `n18-tester`, subscribe `smartcheckout/#`, publish một tin vào `smartcheckout/test`, thấy tin quay về.
+7. Đọc và ghi lại chính sách của HiveMQ về việc xóa/tạm dừng cluster khi không hoạt động (trang Overview/Billing hoặc tài liệu).
+8. Giới hạn bảo mật đã chấp nhận: mật khẩu của `n18-checkout01` được biên dịch vào firmware và chạy trên cloud Wokwi, và vì không có phân quyền theo topic nên ai lấy được nó có thể gửi lệnh giả vào cluster (làm rối demo; hệ thống không có tiền thật hay dữ liệu cá nhân). Biện pháp: cluster chỉ dùng cho đề tài, 3 credential riêng để đổi độc lập, Node-RED kiểm tra payload, và **đổi (rotate) mật khẩu `n18-checkout01` sau khi chấm điểm**.
+
+**Kiểm tra thành công:** Web Client nhận lại được tin vừa publish trên `smartcheckout/test`.
+
+## 4. File `.env`
+
+1. `cp .env.example .env`
+2. Điền giá trị: `HIVEMQ_HOST` (host ở mục 3, không có `https://` hay cổng), các cặp `HIVEMQ_*_USER` / `HIVEMQ_*_PASS`. Giá trị chỉ dùng `A-Z a-z 0-9 _ - . @ :`, không dấu cách, không `$`, `"`, `` ` `` hay `\`.
+3. `.env` đã nằm trong `.gitignore`. Không commit, không gửi qua chat.
+4. Chạy kiểm tra bí mật:
+
+   ```bash
+   ./scripts/secret-scan.sh
+   ```
+
+**Kiểm tra thành công:** `./scripts/secret-scan.sh` in `SECRET_SCAN_OK` và `git check-ignore -q .env && echo IGNORED` in `IGNORED`.
+
+## 5. Mosquitto clients
+
+1. `brew install mosquitto` (chỉ dùng các lệnh `mosquitto_pub` / `mosquitto_sub`, không chạy broker local).
+2. Chạy smoke test: một lệnh subscribe và một lệnh publish qua HiveMQ Cloud bằng TLS với chứng chỉ gốc `certs/isrgrootx1.pem`:
+
+   ```bash
+   ./scripts/mqtt-smoke.sh
+   ```
+
+**Kiểm tra thành công:** `./scripts/mqtt-smoke.sh` in `MQTT_SMOKE_OK`.
+
+## 6. Chỉ một máy chạy middleware
+
+Cả học kỳ chỉ **một máy (máy demo)** chạy Node-RED kết nối vào cluster HiveMQ chung. Máy khác chỉ được chạy Node-RED khi máy demo đã tắt Node-RED; nếu hai máy cùng chạy sẽ xử lý trùng sự kiện và tranh client id. Từ tuần 5, `scripts/middleware.sh` sẽ từ chối khởi động khi phát hiện một instance khác đang online.
+
+**Kiểm tra thành công:** cả nhóm thống nhất máy demo và ghi tên máy vào `docs/work-log.md` khi file này được tạo.
+
+## 7. Xử lý sự cố
+
+| Hiện tượng | Cách xử lý |
+|---|---|
+| `mosquitto_sub` hoặc ESP32 không kết nối được, mạng trường chặn cổng 8883 | Dùng hotspot điện thoại |
+| Wokwi CLI báo lỗi đóng kết nối `1006` | Chạy lại đúng 1 lần; lặp lại thì báo nhóm |
+| `MQTT_FAIL|rc=5` (không được phép) | Kiểm tra username/mật khẩu trong `.env` khớp credential trên HiveMQ và credential có quyền Publish and Subscribe |
+| `MQTT_FAIL|rc=-2` sau `NTP_OK` | Kiểm tra host, cổng 8883 và chứng chỉ gốc; không được chuyển sang `setInsecure()` |
+| Cluster HiveMQ bị xóa | Tạo lại cluster và 3 credential theo mục 3, cập nhật `.env` |
+| Hết phút CI Wokwi | Dùng simulator trong VS Code để demo thủ công + test Node, và bằng chứng xanh gần nhất (xem `docs/decisions/connectivity-spike.md`) |
+| `ENV_INVALID|key=<KEY>` | Giá trị của khóa đó chứa ký tự không cho phép; sửa theo mục 4 |
+
+**Kiểm tra thành công:** sau khi xử lý, chạy lại lệnh kiểm tra của mục liên quan và thấy đúng dòng OK của mục đó.

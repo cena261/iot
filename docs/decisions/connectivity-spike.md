@@ -1,0 +1,63 @@
+# Quyết định: Connectivity spike (tuần 4)
+
+Ngày chạy: 2026-09-21. Code spike là code thử nằm ngoài repo (thư mục nháp), không commit. Tài liệu này chỉ ghi lại kết quả và các quyết định rút ra.
+
+## Kết quả
+
+| Hạng mục | Kết quả |
+|---|---|
+| Wokwi CLI | `0.27.1` |
+| Laptop → HiveMQ Cloud (TLS 8883, `mosquitto_pub/sub`, `--cafile certs/isrgrootx1.pem`) | `MQTT_SMOKE_OK` |
+| ESP32 Wokwi → `Wokwi-GUEST` → HiveMQ Cloud (TLS, ISRG Root X1, credential thiết bị) | `WIFI_OK` → `NTP_OK` → `MQTT_OK` |
+| Thời gian từ khởi động đến `MQTT_OK` | khoảng 10,6 s thời gian mô phỏng (`T|10581`) |
+| Downlink: tin retained trên `smartcheckout/checkout01/spike/down` | nhận được `RX|ping-down` |
+| `configTime` trước khi mở TLS | Có dùng (`pool.ntp.org`, UTC+7). Không thử bỏ bước này vì tốn phút CI; giữ trong firmware theo hướng dẫn TLS của ESP32 |
+| Cảm biến PIR `wokwi-pir-motion-sensor` qua `set-control` | Cả control `motion` và `trigger` đều không làm chân OUT lên mức 1 (chỉ thấy `PIR|0`, scenario hết thời gian ở bước PIR) |
+
+## Quyết định
+
+PIR_CONTROL=none
+
+Wokwi CLI 0.27.1 không cho kích hoạt PIR từ scenario, nên cảm biến IR được mô phỏng bằng **nút nhấn `wokwi-pushbutton` id `irSensor`, nhãn "IR", nối GPIO33, active-low, điều khiển bằng control `pressed`**. Nhấn giữ nút tương đương "có vật trong vùng quét". Cách này vẫn chạy tự động được trong scenario và dùng cho TC07 (IR timeout) ở tuần 7.
+
+HIVEMQ_INACTIVITY_POLICY=unknown
+
+Nhóm không tìm thấy chính sách xóa hoặc tạm dừng cluster khi không hoạt động. Biện pháp: dùng cluster ít nhất mỗi tuần (mỗi lần chạy test là một lần dùng). Nếu cluster bị xóa, tạo lại theo `docs/setup-guide.md` mục 3 rồi cập nhật `.env`.
+
+HIVEMQ_TOPIC_ACL=none
+
+Gói Serverless miễn phí không phân quyền theo topic. Nhóm chấp nhận giới hạn này (lựa chọn A). Ba credential riêng chỉ giúp đổi mật khẩu độc lập và biết được ai đã publish; chúng không giới hạn quyền truy cập. Chi tiết ở `docs/setup-guide.md` mục 3.
+
+WOKWI_CI_MINUTES_MONTH=50
+
+Hạn mức áp dụng cho mỗi tài khoản. Tài khoản thứ nhất đã dùng 34/50 phút. Nhóm đã chuyển sang token của tài khoản thứ hai (còn 50 phút) và đổi tài khoản khi cần.
+
+## Ngân sách chạy Wokwi CLI
+
+| Phase | Số lần chạy dự kiến |
+|---|---:|
+| P3 – W4 connected device | 2 |
+| P4 – W5 middleware | 1 |
+| P5 – W6 dashboard | 1 |
+| P6 – W7 rules | 3 |
+| P7 – W8 end-to-end | 4 |
+| P8 – W9 test/docs | 1 |
+| P9 – W10 final | 2 |
+| P10 – main extras | 1 |
+| **Tổng** | **15 lần × khoảng 2,5 phút ≈ 37 phút** |
+
+Quy tắc:
+
+- Mỗi lần chạy CLI đều ghi vào bảng nhật ký bên dưới (ngày, scenario, số phút, tài khoản).
+- Khi tài khoản đang dùng còn **dưới 10 phút**, dừng chạy CLI. Thay bằng simulator trong VS Code để demo thủ công, test Node dạng black-box và bằng chứng xanh gần nhất, hoặc chuyển sang tài khoản khác.
+
+## Nhật ký chạy Wokwi CLI
+
+| Ngày | Tài khoản | Scenario | Thời gian mô phỏng | Kết quả |
+|---|---|---|---:|---|
+| 2026-09-20 | 1 | W3 `tests/checkout.test.yaml` (dự án `/IoT` cũ, nhiều lần) | — | đạt; tài khoản 1 dùng tổng cộng 34 phút |
+| 2026-09-21 | 1 | W3 `tests/checkout.test.yaml` (Phase 1) | khoảng 1 phút | đạt |
+| 2026-09-21 | 2 | spike `spike-motion.test.yaml` | 90 s (hết thời gian) | TLS + downlink đạt; PIR không kích hoạt được |
+| 2026-09-21 | 2 | spike `spike-trigger.test.yaml` | 40 s (hết thời gian) | TLS + downlink đạt; PIR không kích hoạt được |
+
+Tài khoản 2 còn khoảng 47 phút. Đây là ước tính; số chính xác xem trên dashboard Wokwi.

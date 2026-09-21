@@ -1,7 +1,7 @@
 ---
 title: "Smart Checkout final project (topic 51, group N18)"
 description: "Deliver the full four-layer RFID Smart Checkout (Wokwi ESP32 → HiveMQ Cloud MQTT → Node-RED → Dashboard 2.0) as one weekly branch per workbook milestone, with main as the finished product."
-status: pending
+status: in-progress
 priority: P1
 effort: 27h
 branch: main
@@ -43,8 +43,8 @@ Build the complete topic-51 system in `/Users/cena/Documents/IoT_final`. Each wo
 
 | # | Phase | Branch | Effort | Status |
 |---|---|---|---|---|
-| 1 | [Repo foundation and W3 baseline port](./phase-01-start.md) | week-03 | 2h | Pending |
-| 2 | [Tool setup and connectivity spike](./phase-02-tool-setup-and-connectivity-spike.md) | week-04 | 2h | Pending |
+| 1 | [Repo foundation and W3 baseline port](./phase-01-start.md) | week-03 | 2h | Completed |
+| 2 | [Tool setup and connectivity spike](./phase-02-tool-setup-and-connectivity-spike.md) | week-04 | 2h | Completed |
 | 3 | [W4 connected device](./phase-03-week04-connected-device.md) | week-04 | 3h | Pending |
 | 4 | [W5 middleware](./phase-04-week05-middleware.md) | week-05 | 4h | Pending |
 | 5 | [W6 application dashboard](./phase-05-week06-application-dashboard.md) | week-06 | 3h | Pending |
@@ -65,7 +65,7 @@ Phases run strictly in order; each depends on the previous one. Phase 2 contains
 ## Team and runtime decisions
 
 - Only one machine (the demo machine) runs Node-RED against the shared HiveMQ cluster; `scripts/middleware.sh` refuses to start when another instance is online.
-- HiveMQ credentials are topic-scoped (device: `smartcheckout/checkout01/#`); the device credential is compiled into firmware that Wokwi's cloud executes, so it is rotated after grading. A time-limited grader credential is added in phase 9.
+- HiveMQ credentials are per role but NOT topic-scoped: the Serverless free tier has no per-topic permission (confirmed in the console on 2026-09-21; user chose to accept this and document it — option A). The device credential is compiled into firmware that Wokwi's cloud executes, so it is rotated after grading. A time-limited grader credential is added in phase 9.
 - Wokwi CI minutes are budgeted in `docs/decisions/connectivity-spike.md` (≈ 15 networked runs planned for phases 3–10); every run is logged there.
 - `effort` in this plan is agent execution time, not the workbook's ≥ 60 h per student; members log their own hours in `docs/work-log.md`.
 

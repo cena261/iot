@@ -39,7 +39,7 @@ Hệ thống phải chứng minh đủ bốn tầng IoT (Sensing → Network →
 | LED xanh + LED đỏ | 2 | Phản hồi thành công/lỗi | kèm 2 điện trở 220 Ω |
 | Buzzer | 1 | Phản hồi âm thanh | PWM (LEDC) |
 | Nút nhấn Confirm | 1 | Xác nhận thanh toán | pull-up nội |
-| Cảm biến IR (vật cản) | 1 | Phát hiện sản phẩm trong vùng quét | Wokwi không có part IR obstacle nên dự kiến **mô phỏng bằng cảm biến PIR**; chốt ở tuần 4 |
+| Cảm biến IR (vật cản) | 1 | Phát hiện sản phẩm trong vùng quét | Wokwi không có part IR obstacle, và PIR không kích hoạt được từ scenario (tuần 4, xem `docs/decisions/connectivity-spike.md`), nên **mô phỏng bằng nút nhấn "IR"** trên GPIO33 |
 
 ## 5. Kiến trúc bốn tầng V1
 

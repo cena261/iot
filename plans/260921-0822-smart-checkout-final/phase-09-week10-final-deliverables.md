@@ -43,7 +43,7 @@ Everything needed on final-demo day is ready: a green final regression, the fina
 - **Verify:** `npm run test:unit && npm run test:middleware && npm run test:dashboard && npm run test:e2e-assert` print `# fail 0` each; `./scripts/e2e.sh --tag w10 --runs 2` prints `E2E_OK|tag=w10|runs=2`. Update `docs/e2e-results.md` with a W10 section if numbers changed.
 
 ### Task 9.1b — USER ACTION GATE: grader credential
-- **Steps:** ask the user to create HiveMQ credential `n18-grader` (Publish + Subscribe `smartcheckout/checkout01/#`, charset `A-Za-z0-9_-`), store it in `.env` as `HIVEMQ_GRADER_USER`/`HIVEMQ_GRADER_PASS`, hand it to the instructor out of band only, and plan to delete it (and rotate `n18-checkout01`) after grading; record the planned revoke date in `docs/deliverables-checklist.md`. Reply "done".
+- **Steps:** ask the user to create HiveMQ credential `n18-grader` (Publish + Subscribe; free tier cannot restrict it to `smartcheckout/checkout01/#`, so it is time-limited by deleting it after grading; charset `A-Za-z0-9_-`), store it in `.env` as `HIVEMQ_GRADER_USER`/`HIVEMQ_GRADER_PASS`, hand it to the instructor out of band only, and plan to delete it (and rotate `n18-checkout01`) after grading; record the planned revoke date in `docs/deliverables-checklist.md`. Reply "done".
 - **Verify:** `grep -Eq '^HIVEMQ_GRADER_USER=[A-Za-z0-9_-]+$' .env && grep -Eq '^HIVEMQ_GRADER_PASS=[A-Za-z0-9_-]{24,}$' .env && echo GRADER_OK` prints `GRADER_OK`; `./scripts/secret-scan.sh` prints `SECRET_SCAN_OK`.
 
 ### Task 9.2 — Checklists and preparation docs

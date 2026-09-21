@@ -1,7 +1,7 @@
 ---
 phase: 1
 title: "Repo foundation and W3 baseline port"
-status: pending
+status: completed
 priority: P1
 effort: "2h"
 dependencies: []
@@ -11,6 +11,7 @@ branch: week-03
 # Phase 1: Repo foundation and W3 baseline port
 
 <!-- Updated: Red-team 2026-09-21 - evidence logs tracked, .claude ignored, safe env loader, fixed test-firmware.sh interface, scan-before-commit with pre-commit hook, W3 IPO + threshold tables, per-week .env keys -->
+<!-- Updated: 2026-09-21 - HiveMQ *_USER keys removed from the secret-scan list: the plan publishes those usernames, so scanning them blocked every commit once .env was filled -->
 
 ## Goal
 
@@ -99,7 +100,7 @@ scripts/test-firmware.sh [--timeout MS] [--fail-text TEXT] [--serial-log FILE] [
 - **Target files:** `scripts/secret-scan.sh`, `scripts/install-hooks.sh`.
 - **Steps:**
   1. Fail if `git ls-files` or `git diff --cached --name-only` lists a path matching `(^|/)\.env($|\.)` other than `.env.example`.
-  2. Env source `${SECRET_SCAN_ENV_FILE:-$REPO_ROOT/.env}` (parse like `load-env.sh`, without exporting). Scan values of keys ending `_PASS`, `_HASH`, `_SECRET`, `_TOKEN`, plus `HIVEMQ_HOST`, `HIVEMQ_DEVICE_USER`, `HIVEMQ_NODERED_USER`, `HIVEMQ_TESTER_USER`, `HIVEMQ_GRADER_USER`, `DASHBOARD_USER`, `TELEGRAM_CHAT_ID`; skip values shorter than 6 chars. For each value run `git grep --cached -F -l -- "$value"` (index = tracked + staged).
+  2. Env source `${SECRET_SCAN_ENV_FILE:-$REPO_ROOT/.env}` (parse like `load-env.sh`, without exporting). Scan values of keys ending `_PASS`, `_HASH`, `_SECRET`, `_TOKEN`, plus `HIVEMQ_HOST`, `DASHBOARD_USER`, `TELEGRAM_CHAT_ID` (HiveMQ usernames are fixed public names in phases 2/4/9, so they are not scanned); skip values shorter than 6 chars. For each value run `git grep --cached -F -l -- "$value"` (index = tracked + staged).
   3. Wokwi token: read `security find-generic-password -a "$(id -un)" -s WOKWI_CLI_TOKEN -w 2>/dev/null` into a variable (skip if missing) and grep the index for it; also `git grep --cached -E -l 'wok_[[:alnum:]]{20,}'`.
   4. Office files: for each tracked or staged `*.docx`/`*.pptx`, unzip to a `mktemp -d` dir and `grep -rlF` the same values in the XML.
   5. Output only `SECRET_SCAN_FAIL|key=<KEY>|file=<path>` per hit (never the value) and exit 1; else print `SECRET_SCAN_OK`.
