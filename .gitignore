@@ -22,3 +22,6 @@ middleware/node-red/data/*.backup
 evidence/tmp/
 !evidence/**
 evidence/tmp/**
+evidence/**/.DS_Store
+evidence/**/.env*
+evidence/**/*token*
