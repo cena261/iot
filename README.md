@@ -19,7 +19,8 @@ Mỗi tuần trong kế hoạch 10 tuần của workbook có một nhánh chứa
 | `week-03` | Nền tảng repo, firmware mô phỏng cục bộ W2–W3, tài liệu W1–W3 |
 | `week-04` | ESP32 → HiveMQ TLS MQTT, topic map, uplink/downlink và reconnect (M2) |
 | `week-05` | Node-RED middleware (Product DB, giỏ hàng, rule, log), firmware thin edge |
-| `week-06` … `week-10` | Mỗi nhánh tạo từ nhánh tuần trước và bổ sung deliverable của tuần |
+| `week-06` | Dashboard 2.0 (giỏ hàng, cảnh báo, hóa đơn mô phỏng, điều khiển từ xa), đủ 4 tầng (M3) |
+| `week-07` … `week-10` | Mỗi nhánh tạo từ nhánh tuần trước và bổ sung deliverable của tuần |
 | `main` | Sản phẩm hoàn chỉnh (nhận `week-10` rồi thêm phần mở rộng cuối kỳ) |
 
 ## Cấu trúc thư mục
@@ -47,7 +48,9 @@ npm install
 ./scripts/middleware.sh up && ./scripts/test-firmware.sh --clear-cart tests/w05-middleware.test.yaml
 ```
 
-Kiểm thử middleware không tốn phút Wokwi: `npm run test:unit` (logic thuần) và `npm run test:middleware` (black-box qua HiveMQ, cần Node-RED đang chạy).
+Kiểm thử không tốn phút Wokwi: `npm run test:unit` (logic thuần), `npm run test:middleware` (black-box qua HiveMQ) và `npm run test:dashboard` (đăng nhập dashboard); hai lệnh sau cần Node-RED đang chạy.
+
+Dashboard: <http://127.0.0.1:1880/dashboard> (tài khoản `DASHBOARD_USER` / `DASHBOARD_PASS` trong `.env`).
 
 Từ tuần 4, firmware kết nối HiveMQ nên **mọi lần build đều cần `.env`** đã điền theo `docs/setup-guide.md` (thiếu credential thì build báo lỗi `static_assert`).
 
@@ -77,5 +80,7 @@ MQTT và downlink bằng:
 - [Báo cáo tuần 4](docs/weekly/week-04.md)
 - [Node-RED flow và các rule](docs/node-red-flow.md)
 - [Báo cáo tuần 5](docs/weekly/week-05.md)
+- [Dashboard](docs/dashboard.md)
+- [Báo cáo tuần 6](docs/weekly/week-06.md)
 - [Hướng dẫn đề tài 51](Huong_dan_de_tai_51_Smart_Checkout.md)
 - [Kế hoạch triển khai](plans/260921-0822-smart-checkout-final/plan.md)

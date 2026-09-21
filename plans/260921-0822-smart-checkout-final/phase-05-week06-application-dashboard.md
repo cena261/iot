@@ -1,7 +1,7 @@
 ---
 phase: 5
 title: "W6 application dashboard"
-status: pending
+status: completed
 priority: P1
 effort: "3h"
 dependencies: [4]
@@ -11,6 +11,7 @@ branch: week-06
 # Phase 5: W6 application dashboard (milestone M3)
 
 <!-- Updated: Red-team 2026-09-21 - plaintext test passwords, mandatory httpNodeAuth + socket.io ioMiddleware auth, background sim + browser loop, inventory for package.json and scenario, global history, simulated receipt panel -->
+<!-- Updated: 2026-09-21 - socket auth is tested at the socket.io CONNECT step: Dashboard 2.0 builds its socket.io Server with fixed options (no allowRequest), so the engine.io open packet is always returned before any auth hook runs; it carries only a session id and no dashboard data flows without a namespace connect. Page protection is httpNodeAuth alone (it already covers /dashboard under httpNodeRoot). LED feedback capped at 1 s while text holds (user decision). ioMiddleware keeps Dashboard 2.0's default guard (reject direct websocket, reject cross-origin) before the login check; tests add wrong user/password and foreign-Origin cases. -->
 
 ## Goal
 
@@ -45,7 +46,7 @@ A Node-RED Dashboard 2.0 page at `http://127.0.0.1:1880/dashboard` shows device 
 | Modify | `middleware/node-red/data/lib/checkout-core.cjs` (`dashboardRows(cart)`, `orderRow(order)`, `receiptLines(order)`) |
 | Modify | `tests/unit/checkout-core.test.mjs` |
 | Create | `tests/dashboard/dashboard-http.test.mjs` |
-| Modify | `package.json` (script `"test:dashboard": "node --env-file=.env --test tests/dashboard/"`) |
+| Modify | `package.json` (script `"test:dashboard": "node --env-file=.env --test --test-reporter=tap \"tests/dashboard/**/*.test.mjs\""`, same glob + TAP form as phase 4) |
 | Modify | `.env.example` (`DASHBOARD_USER=`, `DASHBOARD_HASH=`, `DASHBOARD_PASS=`) |
 | Modify | `docs/setup-guide.md` (section "Dashboard") |
 | Create | `firmware/tests/w06-remote.test.yaml` |
@@ -73,8 +74,8 @@ A Node-RED Dashboard 2.0 page at `http://127.0.0.1:1880/dashboard` shows device 
 - **Verify:** `npm run test:unit` prints `# fail 0`.
 
 ### Task 5.4 — Dashboard tab + auth tests
-- **Steps:** build the page per Design. `tests/dashboard/dashboard-http.test.mjs` (Basic auth from `DASHBOARD_USER`/`DASHBOARD_PASS`): (a) GET `/dashboard` without auth → 401; (b) with auth → 200 and body contains `id="app"`; (c) GET `/dashboard/socket.io/?EIO=4&transport=polling` without auth → HTTP 4xx or a socket.io error packet, never an `0{"sid"` open packet; (d) the same with auth → body starts with `0{"sid"`. Add the `test:dashboard` script.
-- **Verify:** `npm run test:dashboard` exits 0 and prints `# fail 0`. If (c) returns an open packet (socket not protected), STOP → Failure Protocol.
+- **Steps:** build the page per Design. `tests/dashboard/dashboard-http.test.mjs` (Basic auth from `DASHBOARD_USER`/`DASHBOARD_PASS`): (a) GET `/dashboard` without auth → 401; (b) with auth → 200 and body contains `id="app"`; (c) without auth: open a polling session (`GET /dashboard/socket.io/?EIO=4&transport=polling` → `0{"sid"…}`), POST the namespace connect `40`, then poll → the reply contains `44{"message":"Unauthorized"}` and never a connect ack `40{"sid"`; (d) the same sequence with auth → the poll contains `40{"sid"`. Add the `test:dashboard` script.
+- **Verify:** `npm run test:dashboard` exits 0 and prints `# fail 0`. If (c) returns a connect ack `40{"sid"` (socket not protected), STOP → Failure Protocol.
 
 ### Task 5.5 — Remote action round trip (UI → device)
 - **Steps:**

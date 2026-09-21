@@ -60,7 +60,7 @@ flowchart LR
 | Unknown RFID | UID không có trong Product DB | Không thêm vào giỏ, tổng không đổi; `alert` `UNKNOWN_UID` (warning) | `UNKNOWN ITEM` / tổng hiện tại, LED đỏ, beep lỗi, 3 s |
 | Chống quét trùng | Cùng UID trên cùng thiết bị, cách lần được chấp nhận trước **< 2000 ms theo đồng hồ thiết bị** (`payload.ms`) | Bỏ qua; `alert` `DUPLICATE_SCAN` (info). Lượt bị chặn **không** làm mới mốc thời gian | `DUPLICATE` / tổng hiện tại, LED đỏ, 3 s |
 | Checkout validation | Nút Confirm hoặc `request checkout` | Giỏ rỗng → `alert` `EMPTY_CART`; có hàng → mã đơn `ORD-YYYYMMDD-NNNN`, tin `checkout`, reset giỏ và mốc chống trùng | `EMPTY CART` hoặc `CHECKOUT OK` / `TOTAL …`, 3 s |
-| Thêm sản phẩm | UID hợp lệ, không trùng | Tăng số lượng, tính lại tổng | Tên sản phẩm / `TOTAL 22,000`, LED xanh, 10 s để tổng tiền nằm trên màn hình giữa các lần quét |
+| Thêm sản phẩm | UID hợp lệ, không trùng | Tăng số lượng, tính lại tổng | Tên sản phẩm / `TOTAL 22,000` giữ 10 s để tổng tiền nằm trên màn hình giữa các lần quét; LED xanh chỉ sáng tối đa 1 s (từ tuần 6) |
 
 Dùng đồng hồ thiết bị (`millis()` lúc quét) thay vì giờ nhận của Node-RED giúp kết quả không đổi khi mạng chậm: hai lần quét cách nhau 300 ms trên thiết bị vẫn là quét trùng, dù đến Node-RED cách nhau 2 s. Nếu thiếu `ms`, Node-RED mới dùng giờ nhận của mình.
 

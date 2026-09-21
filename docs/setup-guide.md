@@ -116,7 +116,35 @@ Node-RED chạy trong Docker, chỉ trên máy demo (xem mục 6). Editor bắt 
 
 **Kiểm tra thành công:** `./scripts/middleware.sh status` báo container đang chạy, và `./scripts/middleware.sh logs` có dòng `Connected to broker`.
 
-## 8. Xử lý sự cố
+## 8. Dashboard (tuần 6)
+
+Dashboard ở <http://127.0.0.1:1880/dashboard> có tài khoản đăng nhập **riêng**, khác tài khoản admin của editor Node-RED.
+
+1. Chọn tên đăng nhập (ví dụ `staff`) và mật khẩu: ít nhất 8 ký tự, chỉ dùng `A-Z a-z 0-9 _ -`:
+
+   ```bash
+   openssl rand -base64 24 | tr -dc 'A-Za-z0-9_-' | head -c 16; echo
+   ```
+
+2. Tạo bcrypt hash cho mật khẩu (lệnh hỏi mật khẩu, gõ vào rồi Enter):
+
+   ```bash
+   docker run --rm -it --entrypoint npx nodered/node-red:4.1.15-22 node-red admin hash-pw
+   ```
+
+3. Điền vào `.env` (mở bằng VS Code, không dùng TextEdit). Hash **phải nằm trong dấu nháy đơn**:
+
+   ```text
+   DASHBOARD_USER=staff
+   DASHBOARD_PASS=<mật khẩu vừa chọn>
+   DASHBOARD_HASH='<hash vừa tạo>'
+   ```
+
+4. Khởi động lại Node-RED: `./scripts/middleware.sh down && ./scripts/middleware.sh up`, rồi mở dashboard và đăng nhập bằng tài khoản trên.
+
+**Kiểm tra thành công:** mở <http://127.0.0.1:1880/dashboard> thì trình duyệt hỏi mật khẩu, và `npm run test:dashboard` in `# fail 0`.
+
+## 9. Xử lý sự cố
 
 | Hiện tượng | Cách xử lý |
 |---|---|

@@ -68,5 +68,6 @@ Quy tắc:
 | 2026-09-21 | 2 | `./scripts/test-connected.sh` (hồi quy Phase 4) | khoảng 68 s | đạt |
 
 | 2026-09-21 | 2 | `--clear-cart tests/w05-middleware.test.yaml` (sau khi sửa theo review) | khoảng 43 s | đạt |
+| 2026-09-21 | 2 | `tests/w06-remote.test.yaml` (Phase 5, người vận hành bấm nút dashboard) | khoảng 60 s | đạt |
 
-Tài khoản 2 còn khoảng 34 phút (ước tính từ số 37 người dùng đọc trên dashboard).
+Tài khoản 2 còn khoảng 33 phút (ước tính từ số 37 người dùng đọc trên dashboard).
