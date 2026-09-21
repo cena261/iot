@@ -1,7 +1,7 @@
 ---
 phase: 4
 title: "W5 middleware"
-status: pending
+status: completed
 priority: P1
 effort: "4h"
 dependencies: [3]
@@ -11,6 +11,7 @@ branch: week-05
 # Phase 4: W5 middleware (Node-RED automation engine)
 
 <!-- Updated: Red-team 2026-09-21 - checkout-core.cjs, committed flows_cred.json with placeholders (credentialSecret false), device-clock duplicate rule, lastScan reset, env allowlist, mandatory auth, single-instance guard, sys status topic, retained-aware test helper, global history, exact npm scripts, --clear-cart, correct bcrypt command -->
+<!-- Updated: 2026-09-21 - explicit display holdMs per type (firmware treats a missing holdMs as 0 and returns to READY at once), offline screen clears the remote hold, runtime check that only cart is retained -->
 
 ## Goal
 
@@ -44,9 +45,9 @@ on broker connect ─► retained smartcheckout/sys/middleware/status {online, i
 
 | Function | Input | Output |
 |---|---|---|
-| `applyScan(cart, uid, products, eventMs)` | cart or undefined, UID, products `{uid: {sku,name,price}}`, device ms | `{ cart, result: 'ADDED'|'DUPLICATE'|'UNKNOWN', product?, display, alert? }` |
+| `applyScan(cart, uid, products, eventMs)` | cart or undefined, UID, products `{uid: {sku,name,price}}`, device ms | `{ cart, result: 'ADDED'|'DUPLICATE'|'UNKNOWN', product?, display, alert? }` (display `holdMs`: `PRODUCT_ADDED` 10000 so the running total stays visible, `DUPLICATE`/`UNKNOWN_ITEM` 3000) |
 | `applyCheckout(cart, orderId, nowIso)` | cart, preallocated id, time | `{ cart, result: 'SUCCESS'|'EMPTY', order?, display, alert? }` (success resets items, `lastScan`, state `IDLE`; display `CHECKOUT_OK` `holdMs 3000`) |
-| `clearCart(cart)` | cart | `{ cart, display }` (resets items and `lastScan`; display `CART_CLEARED`) |
+| `clearCart(cart)` | cart | `{ cart, display }` (resets items and `lastScan`; display `CART_CLEARED` `holdMs 1500`) |
 | `cartView(deviceId, cart, nowIso)` | cart | payload for `cart` |
 | `nextOrderId(seqState, dateYmd)` | `{date, n}` | `{ seqState, orderId: 'ORD-YYYYMMDD-NNNN' }` |
 | `formatVnd(n)` / `lcdTotal(n)` | integer | `30.000 đ` / `TOTAL 30,000` |
@@ -80,7 +81,7 @@ on broker connect ─► retained smartcheckout/sys/middleware/status {online, i
 | Create | `docs/weekly/week-05.md` | weekly report |
 | Modify | `README.md` | week-05 row; quick start `./scripts/middleware.sh up && ./scripts/test-firmware.sh --clear-cart tests/w05-middleware.test.yaml` |
 
-npm scripts (exact): `"test:unit": "node --test tests/unit/"`, `"test:middleware": "node --env-file=.env --test tests/middleware/"`.
+npm scripts (exact): `"test:unit": "node --test --test-reporter=tap \"tests/unit/**/*.test.mjs\""`, `"test:middleware": "node --env-file=.env --test --test-reporter=tap \"tests/middleware/**/*.test.mjs\""`. (Node 24 treats a bare directory argument as a module path, so the scripts pass a glob that `node --test` expands itself; the TAP reporter prints the `# fail 0` line the Verify steps check.)
 
 ## Tasks
 
@@ -99,7 +100,7 @@ npm scripts (exact): `"test:unit": "node --test tests/unit/"`, `"test:middleware
 - **Target files:** `middleware/node-red/data/lib/checkout-core.cjs`, `tests/unit/checkout-core.test.mjs`, `package.json`, `package-lock.json`.
 - **Steps:**
   1. Write `package.json` with the exact scripts; `npm install --save-dev mqtt@<exact 5.x>`.
-  2. Unit tests first: add known (total 10000, `PRODUCT_ADDED`, line2 `TOTAL 10,000`, `name/price/total` present); same UID at eventMs +300 → `DUPLICATE`, total unchanged, alert `DUPLICATE_SCAN`; same UID at +2200 → qty 2; blocked duplicate does not refresh the timestamp (+1500 blocked, +2100 from first accepted); unknown → `UNKNOWN`, alert `UNKNOWN_UID`; Coca+Oreo+Milk → 30000; `clearCart` then same UID at +100 → `ADDED` (lastScan reset); checkout empty → `EMPTY`, alert `EMPTY_CART`; checkout non-empty → `SUCCESS`, order has items/itemCount/totalQty/total, cart empty, state `IDLE`, `holdMs 3000`; `nextOrderId` increments and resets on a new date; `validateEvent` rejects null payload, `sys`, lowercase/short UID, topic/payload mismatch; `lcdTotal(30000)` = `TOTAL 30,000`; all display lines ≤ 16 chars.
+  2. Unit tests first: add known (total 10000, `PRODUCT_ADDED`, line2 `TOTAL 10,000`, `name/price/total` present); same UID at eventMs +300 → `DUPLICATE`, total unchanged, alert `DUPLICATE_SCAN`; same UID at +2200 → qty 2; blocked duplicate does not refresh the timestamp (+1500 blocked, +2100 from first accepted); unknown → `UNKNOWN`, alert `UNKNOWN_UID`; Coca+Oreo+Milk → 30000; `clearCart` then same UID at +100 → `ADDED` (lastScan reset); checkout empty → `EMPTY`, alert `EMPTY_CART`, display `holdMs 3000`; checkout non-empty → `SUCCESS`, order has items/itemCount/totalQty/total, cart empty, state `IDLE`, `holdMs 3000`; `nextOrderId` increments and resets on a new date; `validateEvent` rejects null payload, `sys`, lowercase/short UID, topic/payload mismatch; `lcdTotal(30000)` = `TOTAL 30,000`; all display lines ≤ 16 chars; every display has an integer `holdMs` > 0 and ≤ 10000.
   3. Run → fails (module missing). Implement `checkout-core.cjs`.
 - **Verify:** red: `npm run test:unit` exits non-zero before implementation (expected). Green: `npm run test:unit` exits 0 and prints `# fail 0`.
 
@@ -111,7 +112,7 @@ npm scripts (exact): `"test:unit": "node --test tests/unit/"`, `"test:middleware
 ### Task 4.4 — Flows
 - **Target files:** `middleware/node-red/data/flows.json`, `middleware/node-red/data/flows_cred.json`.
 - **Steps:**
-  1. One `mqtt-broker` config node: server `${HIVEMQ_HOST}`, port 8883, TLS on (`tls-config`, verify server cert; if the handshake fails use CA file `/data/certs/isrgrootx1.pem` copied from `certs/`), client id `n18-nodered-${NODE_RED_INSTANCE}`, username `${HIVEMQ_NODERED_USER}`, password `${HIVEMQ_NODERED_PASS}`, birth `smartcheckout/sys/middleware/status` `{"online":true}` retained, close and will `{"online":false}` retained. A broker-connected status node triggers a function that publishes retained `{"online":true,"instance":env.get('NODE_RED_INSTANCE'),"host":env.get('HOSTNAME')}` on the same topic.
+  1. One `mqtt-broker` config node: server `${HIVEMQ_HOST}`, port 8883, TLS on (`tls-config`, verify server cert; if the handshake fails use CA file `/data/certs/isrgrootx1.pem` copied from `certs/`), client id `${NODE_RED_CLIENT_ID}` (compose sets `n18-nodered-${NODE_RED_INSTANCE}`; Node-RED substitutes only whole-value `${VAR}` properties), username `${HIVEMQ_NODERED_USER}`, password `${HIVEMQ_NODERED_PASS}`, no broker birth message (it would race the announce below and drop `instance`), close and will `{"online":false}` retained. A broker-connected status node triggers a function that is the only publisher of the retained `{"online":true,"instance":env.get('NODE_RED_INSTANCE'),"host":env.get('HOSTNAME')}` on the same topic.
   2. "Ingest": `mqtt in` `smartcheckout/+/rfid`, `smartcheckout/+/sensor`, `smartcheckout/+/request` (QoS 1, parsed JSON) → function "validate" → switch → link-out "scan" / "checkout-request" / "clear-request".
   3. "Checkout logic": link-in "scan" → function "apply scan" (`global.carts`, `global.products`) → one `mqtt out` with dynamic `msg.topic` for `display`, `cart` (retain true), `alert`. Link-in "checkout-request" (button sensor or `request checkout`) → "apply checkout" (allocates order id, publishes `checkout`, `display`, `cart`, alert on empty). Link-in "clear-request" → "clear cart".
   4. Product DB loader: inject (once, 0.5 s) → file-in `/data/products.json` → json → `global.products`.
@@ -121,14 +122,14 @@ npm scripts (exact): `"test:unit": "node --test tests/unit/"`, `"test:middleware
 
 ### Task 4.5 — Middleware black-box tests over HiveMQ (device `test01`)
 - **Target files:** `tests/helpers/mqtt-client.mjs`, `tests/middleware/middleware-mqtt.test.mjs`.
-- **Steps:** before each test publish `request {"action":"clear"}` for `test01` and wait for a live (non-retained) `display` `CART_CLEARED`. Every scan payload carries explicit `ms` so duplicate timing is deterministic. Cases: known scan (`ms` 1000) → `display PRODUCT_ADDED` within 8 s and live `cart.total 10000`; same UID `ms` 1300 → `DUPLICATE` + alert `DUPLICATE_SCAN`; same UID `ms` 3300 → qty 2; unknown → `UNKNOWN_ITEM` + `UNKNOWN_UID`; guide scenario → `cart.total 30000`; `sensor button confirm` → `checkout.status SUCCESS`, `orderId` matches `/^ORD-\d{8}-\d{4}$/`, then live `cart.totalQty 0`; confirm on empty → `EMPTY_CART` display + alert; invalid UID `zz` → no display within 2 s; retained sys status has `instance` equal to `process.env.NODE_RED_INSTANCE`.
+- **Steps:** before each test publish `request {"action":"clear"}` for `test01` and wait for a live (non-retained) `display` `CART_CLEARED`. Every scan payload carries explicit `ms` so duplicate timing is deterministic. Cases: known scan (`ms` 1000) → `display PRODUCT_ADDED` within 8 s and live `cart.total 10000`; same UID `ms` 1300 → `DUPLICATE` + alert `DUPLICATE_SCAN`; same UID `ms` 3300 → qty 2; unknown → `UNKNOWN_ITEM` + `UNKNOWN_UID`; guide scenario → `cart.total 30000`; `sensor button confirm` → `checkout.status SUCCESS`, `orderId` matches `/^ORD-\d{8}-\d{4}$/`, then live `cart.totalQty 0`; confirm on empty → `EMPTY_CART` display + alert; invalid UID `zz` → no display within 2 s; across the whole run no `display` or `alert` message arrives with `retain=true` (only `cart` is retained); retained sys status has `instance` equal to `process.env.NODE_RED_INSTANCE`.
 - **Verify:** `npm run test:middleware` exits 0 and prints `# fail 0`.
 
 ### Task 4.6 — Thin firmware + round-trip scenario
 - **Target files:** `firmware/src/main.cpp`, `firmware/tests/w05-middleware.test.yaml`, `scripts/test-firmware.sh` (`--clear-cart`).
 - **Steps:**
   1. Remove `PRODUCTS`, cart, `isDuplicate`, `addProduct`, local `handleCheckout`. Keep RFID read + UID normalization + Wokwi NFC canonicalization, debounced Confirm, IR input, display rendering, feedback timers.
-  2. MQTT disconnected → a scan shows `OFFLINE`/`PLEASE WAIT`, red LED + error beep, prints `SCAN_REJECTED|reason=offline|`, nothing queued.
+  2. MQTT disconnected → a scan shows `OFFLINE`/`PLEASE WAIT`, red LED + error beep, prints `SCAN_REJECTED|reason=offline|`, nothing queued. Like every local screen, the offline screen clears `remoteDisplayActive`.
   3. Implement `--clear-cart` in `scripts/test-firmware.sh`.
   4. Scenario: `MQTT_OK|reconnects=0|`; card 0 → `RX|display|type=PRODUCT_ADDED|line1=Coca Cola|line2=TOTAL 10,000|`; card 1 → `…line2=TOTAL 22,000|`; card 5 → `RX|display|type=UNKNOWN_ITEM|`; Confirm → `RX|display|type=CHECKOUT_OK|`; Confirm → `RX|display|type=EMPTY_CART|`.
 - **Verify:** `./scripts/test-firmware.sh --clear-cart tests/w05-middleware.test.yaml` prints `TEST_FIRMWARE_OK|scenario=tests/w05-middleware.test.yaml`.

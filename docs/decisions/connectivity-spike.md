@@ -63,5 +63,10 @@ Quy tắc:
 | 2026-09-21 | 2 | `./scripts/test-connected.sh` (Phase 3, sau khi sửa theo review) | khoảng 76 s | đạt `TEST_CONNECTED_OK` |
 | 2026-09-21 | 2 | W3 `tests/checkout.test.yaml` (hồi quy Phase 3) | khoảng 7 s | lỗi transport `1006`, chạy lại 1 lần |
 | 2026-09-21 | 2 | W3 `tests/checkout.test.yaml` (hồi quy Phase 3, lần 2) | khoảng 78 s | đạt |
+| 2026-09-21 | 2 | (người dùng xem dashboard) | — | còn 37/50 phút trước Phase 4 |
+| 2026-09-21 | 2 | `--clear-cart tests/w05-middleware.test.yaml` (Phase 4) | khoảng 59 s | đạt |
+| 2026-09-21 | 2 | `./scripts/test-connected.sh` (hồi quy Phase 4) | khoảng 68 s | đạt |
 
-Số phút còn lại của tài khoản 2 **không xác định** vì có các lần chạy không được ghi. Kiểm tra dashboard Wokwi trước khi chạy tiếp.
+| 2026-09-21 | 2 | `--clear-cart tests/w05-middleware.test.yaml` (sau khi sửa theo review) | khoảng 43 s | đạt |
+
+Tài khoản 2 còn khoảng 34 phút (ước tính từ số 37 người dùng đọc trên dashboard).

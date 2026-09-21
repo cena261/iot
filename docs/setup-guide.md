@@ -34,7 +34,7 @@ Làm lần lượt từng mục. Mỗi mục kết thúc bằng dòng **Kiểm t
 
 5. Xem hạn mức phút CI mỗi tháng trong trang dashboard/billing của Wokwi và ghi lại (nhóm dùng số này để chia ngân sách chạy test trong `docs/decisions/connectivity-spike.md`).
 
-**Kiểm tra thành công:** `./scripts/test-firmware.sh tests/checkout.test.yaml` in `TEST_FIRMWARE_OK|scenario=tests/checkout.test.yaml`.
+**Kiểm tra thành công:** `./scripts/wokwi.sh --short-version` in `0.27.1` và `security find-generic-password -a "$(id -un)" -s WOKWI_CLI_TOKEN >/dev/null && echo TOKEN_OK` in `TOKEN_OK` (lệnh này không in token). Chạy thử scenario thật sau khi xong mục 7.
 
 ## 3. HiveMQ Cloud
 
@@ -91,7 +91,32 @@ Cả học kỳ chỉ **một máy (máy demo)** chạy Node-RED kết nối và
 
 **Kiểm tra thành công:** cả nhóm thống nhất máy demo và ghi tên máy vào `docs/work-log.md` khi file này được tạo.
 
-## 7. Xử lý sự cố
+## 7. Node-RED (tuần 5)
+
+Node-RED chạy trong Docker, chỉ trên máy demo (xem mục 6). Editor bắt buộc đăng nhập.
+
+1. Mở Docker Desktop.
+2. Chọn mật khẩu admin: ít nhất 8 ký tự, chỉ dùng `A-Z a-z 0-9 _ -`.
+3. Tạo bcrypt hash. Lệnh sẽ hỏi mật khẩu, gõ vào rồi nhấn Enter:
+
+   ```bash
+   docker run --rm -it --entrypoint npx nodered/node-red:4.1.15-22 node-red admin hash-pw
+   ```
+
+4. Điền vào `.env`. Hash bắt đầu bằng `$2y$` hoặc `$2b$` và **phải nằm trong dấu nháy đơn**:
+
+   ```text
+   NODE_RED_INSTANCE=demo-mac
+   NODE_RED_ADMIN_USER=admin
+   NODE_RED_ADMIN_PASS=<mật khẩu vừa chọn>
+   NODE_RED_ADMIN_HASH='<hash vừa tạo>'
+   ```
+
+5. Khởi động Node-RED: `./scripts/middleware.sh up`. Mở <http://127.0.0.1:1880> và đăng nhập bằng `admin` cùng mật khẩu ở bước 2.
+
+**Kiểm tra thành công:** `./scripts/middleware.sh status` báo container đang chạy, và `./scripts/middleware.sh logs` có dòng `Connected to broker`.
+
+## 8. Xử lý sự cố
 
 | Hiện tượng | Cách xử lý |
 |---|---|

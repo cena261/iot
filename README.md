@@ -18,14 +18,17 @@ Mỗi tuần trong kế hoạch 10 tuần của workbook có một nhánh chứa
 |---|---|
 | `week-03` | Nền tảng repo, firmware mô phỏng cục bộ W2–W3, tài liệu W1–W3 |
 | `week-04` | ESP32 → HiveMQ TLS MQTT, topic map, uplink/downlink và reconnect (M2) |
-| `week-05` … `week-10` | Mỗi nhánh tạo từ nhánh tuần trước và bổ sung deliverable của tuần |
+| `week-05` | Node-RED middleware (Product DB, giỏ hàng, rule, log), firmware thin edge |
+| `week-06` … `week-10` | Mỗi nhánh tạo từ nhánh tuần trước và bổ sung deliverable của tuần |
 | `main` | Sản phẩm hoàn chỉnh (nhận `week-10` rồi thêm phần mở rộng cuối kỳ) |
 
 ## Cấu trúc thư mục
 
 ```text
 firmware/          PlatformIO + Wokwi: platformio.ini, wokwi.toml, diagram.json, src/, tests/
-scripts/           wokwi.sh, test-firmware.sh, load-env.sh, secret-scan.sh, install-hooks.sh
+middleware/        Node-RED 4.1 (Docker): flows, settings, Product DB, lib/checkout-core.cjs
+tests/             unit test logic giỏ hàng và black-box test MQTT (node:test)
+scripts/           wokwi.sh, test-firmware.sh, test-connected.sh, middleware.sh, load-env.sh, secret-scan.sh, install-hooks.sh
 docs/              tài liệu phạm vi và báo cáo tuần
 evidence/          ảnh, log minh chứng (luôn được commit)
 plans/             kế hoạch triển khai và báo cáo nghiên cứu
@@ -34,13 +37,17 @@ plans/             kế hoạch triển khai và báo cáo nghiên cứu
 
 ## Bắt đầu nhanh
 
-Yêu cầu: macOS, Python 3.9+, Wokwi CLI `0.27.1` tại `/Users/cena/bin/wokwi-cli` (hoặc đặt `WOKWI_CLI_BIN`), token Wokwi trong Keychain service `WOKWI_CLI_TOKEN` hoặc biến môi trường cùng tên.
+Yêu cầu: macOS, Python 3.9+, Node.js 22+, Docker Desktop, Wokwi CLI `0.27.1` tại `/Users/cena/bin/wokwi-cli` (hoặc đặt `WOKWI_CLI_BIN`), token Wokwi trong Keychain service `WOKWI_CLI_TOKEN` hoặc biến môi trường cùng tên.
 
 ```bash
 python3 -m venv .venv
 .venv/bin/python -m pip install platformio==6.2.0
-./scripts/install-hooks.sh && ./scripts/test-firmware.sh tests/checkout.test.yaml
+npm install
+./scripts/install-hooks.sh
+./scripts/middleware.sh up && ./scripts/test-firmware.sh --clear-cart tests/w05-middleware.test.yaml
 ```
+
+Kiểm thử middleware không tốn phút Wokwi: `npm run test:unit` (logic thuần) và `npm run test:middleware` (black-box qua HiveMQ, cần Node-RED đang chạy).
 
 Từ tuần 4, firmware kết nối HiveMQ nên **mọi lần build đều cần `.env`** đã điền theo `docs/setup-guide.md` (thiếu credential thì build báo lỗi `static_assert`).
 
@@ -68,5 +75,7 @@ MQTT và downlink bằng:
 - [Báo cáo tuần 2–3](docs/weekly/week-03.md)
 - [MQTT topic map](docs/mqtt-topics.md)
 - [Báo cáo tuần 4](docs/weekly/week-04.md)
+- [Node-RED flow và các rule](docs/node-red-flow.md)
+- [Báo cáo tuần 5](docs/weekly/week-05.md)
 - [Hướng dẫn đề tài 51](Huong_dan_de_tai_51_Smart_Checkout.md)
 - [Kế hoạch triển khai](plans/260921-0822-smart-checkout-final/plan.md)

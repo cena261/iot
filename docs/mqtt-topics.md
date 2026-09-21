@@ -37,9 +37,10 @@ Topic thiết bị có dạng `smartcheckout/{deviceId}/{leaf}`.
 | `alert` | middleware → app | Node-RED → Dashboard/log | 1 | không | `{"deviceId":"checkout01","code":"UNKNOWN_UID","severity":"warning","uid":"C0FFEE99","message":"Unknown product","ts":"2026-09-21T10:01:00+07:00"}` |
 
 Topic hệ thống `smartcheckout/sys/middleware/status` có bốn level nên không
-match `smartcheckout/+/status`. Topic này retained: birth/close/will là
-`{"online":true}` / `{"online":false}`; phase 4 bổ sung
-`{"online":true,"instance":"<NODE_RED_INSTANCE>","host":"<hostname>"}`.
+match `smartcheckout/+/status`. Topic này retained. Khi kết nối broker, Node-RED
+publish `{"online":true,"instance":"<NODE_RED_INSTANCE>","host":"<hostname>"}`
+(đây là nơi duy nhất publish `online:true`; node broker không dùng birth message
+để bản thiếu `instance` không ghi đè). Close và will là `{"online":false}`.
 
 ## Quy tắc field
 
@@ -92,9 +93,15 @@ TX|status|online=1|
 RX|command|cmd=<cmd>|
 RX|display|type=<TYPE>|line1=<text>|line2=<text>|ms=<ms>|
 RX_INVALID|topic=<leaf>|
+SCAN_REJECTED|reason=offline|
+CONFIRM_REJECTED|reason=offline|
 ```
 
-Các dòng W3 như `ITEM_ADDED|...` và `CHECKOUT_CONFIRMED|...` vẫn giữ nguyên.
+Từ tuần 5 thiết bị là thin edge: các dòng W3 (`ITEM_ADDED|...`,
+`CHECKOUT_CONFIRMED|...`, `EMPTY_CART|...`) không còn; kết quả nghiệp vụ đến từ
+Node-RED qua `RX|display|...|`. Khi không có kết nối MQTT, quét thẻ hoặc nhấn
+Confirm in `SCAN_REJECTED` / `CONFIRM_REJECTED`, màn hình `OFFLINE / PLEASE WAIT`
+và không có gì được xếp hàng chờ gửi.
 
 ## Trình tự uplink và downlink
 
