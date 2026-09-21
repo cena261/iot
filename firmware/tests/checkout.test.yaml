@@ -3,6 +3,9 @@ version: 1
 author: 'Topic 51 Smart Checkout'
 steps:
   - wait-serial: 'READY'
+  # Since week 4 the device connects to MQTT in the background and a TLS
+  # connect attempt blocks input handling; start the W3 checks once linked.
+  - wait-serial: 'MQTT_OK|reconnects=0|'
 
   # AC01 (source TC01): Blue / Coca Cola.
   - set-control: { part-id: rfid1, control: card, value: 0 }

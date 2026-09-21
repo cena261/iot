@@ -1,0 +1,26 @@
+ets Jul 29 2019 12:21:46
+
+rst:0x1 (POWERON_RESET),boot:0x13 (SPI_FAST_FLASH_BOOT)
+configsip: 0, SPIWP:0xee
+clk_drv:0x00,q_drv:0x00,d_drv:0x00,cs0_drv:0x00,hd_drv:0x00,wp_drv:0x00
+mode:DIO, clock div:2
+load:0x3fff0030,len:1156
+load:0x40078000,len:11456
+ho 0 tail 12 room 4
+load:0x40080400,len:2972
+entry 0x400805dc
+READY
+WIFI_OK|ip=10.13.37.2|
+NTP_OK|
+TX|status|online=1|
+MQTT_OK|reconnects=0|TX|rfid|uid=A1B2C3D4|seq=1|ms=10324|
+ITEM_ADDED|uid=A1B2C3D4|sku=SP001|qty=1|total=10000TX|sensor|type=ir|value=1|seq=2|ms=10477|
+TX|sensor|type=ir|value=0|seq=3|ms=10538|
+TX|sensor|type=button|value=confirm|seq=4|ms=10698|
+CHECKOUT_CONFIRMED|total=10000|totalQty=1|distinctItems=1CHECKOUT_VIEW_READY
+TX|status|online=1|
+RX|command|cmd=ping|CART_RESET|total=0|totalQty=0|distinctItems=0
+RX|display|type=INFO|line1=HELLO N18|line2=DOWNLINK OK|ms=12787|
+RX_INVALID|topic=display|RX_INVALID|topic=display|RX|display|type=INFO|line1=ZERO HOLD|line2=SAFE NOW|ms=15113|
+RX|command|cmd=reconnect|TX|status|online=1|
+MQTT_OK|reconnects=1|
