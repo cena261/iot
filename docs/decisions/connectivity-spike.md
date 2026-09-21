@@ -59,5 +59,9 @@ Quy tắc:
 | 2026-09-21 | 1 | W3 `tests/checkout.test.yaml` (Phase 1) | khoảng 1 phút | đạt |
 | 2026-09-21 | 2 | spike `spike-motion.test.yaml` | 90 s (hết thời gian) | TLS + downlink đạt; PIR không kích hoạt được |
 | 2026-09-21 | 2 | spike `spike-trigger.test.yaml` | 40 s (hết thời gian) | TLS + downlink đạt; PIR không kích hoạt được |
+| 2026-09-21 | 2 | Phase 3: nhiều lần chạy `w04-connected` / `checkout` trong lúc phát triển | không ghi lại | agent trước không ghi nhật ký; phiên đó dừng giữa chừng |
+| 2026-09-21 | 2 | `./scripts/test-connected.sh` (Phase 3, sau khi sửa theo review) | khoảng 76 s | đạt `TEST_CONNECTED_OK` |
+| 2026-09-21 | 2 | W3 `tests/checkout.test.yaml` (hồi quy Phase 3) | khoảng 7 s | lỗi transport `1006`, chạy lại 1 lần |
+| 2026-09-21 | 2 | W3 `tests/checkout.test.yaml` (hồi quy Phase 3, lần 2) | khoảng 78 s | đạt |
 
-Tài khoản 2 còn khoảng 47 phút. Đây là ước tính; số chính xác xem trên dashboard Wokwi.
+Số phút còn lại của tài khoản 2 **không xác định** vì có các lần chạy không được ghi. Kiểm tra dashboard Wokwi trước khi chạy tiếp.

@@ -1,7 +1,7 @@
 ---
 phase: 3
 title: "W4 connected device"
-status: pending
+status: completed
 priority: P1
 effort: "3h"
 dependencies: [2]
@@ -11,6 +11,7 @@ branch: week-04
 # Phase 3: W4 connected device (milestone M2)
 
 <!-- Updated: Red-team 2026-09-21 - system topic moved to smartcheckout/sys, device ms clock in payloads, terminated serial tokens, single event-triggered reconnect, guide-compatible display fields, retained-aware evidence checks, honest blocking note -->
+<!-- Updated: 2026-09-21 - QoS split (PubSubClient 2.8 publishes QoS 0 only) and live-message evidence checks; runner publishes a one-shot downlink sequence after the Confirm uplink, including invalid display cases; connect timeouts, reconnect-command guard, W3 scenario waits for MQTT_OK -->
 
 ## Goal
 
@@ -22,7 +23,7 @@ The Wokwi ESP32 connects to HiveMQ Cloud over TLS, publishes RFID/sensor/status 
 
 ## Canonical MQTT contract (write verbatim into `docs/mqtt-topics.md`)
 
-Device topics: `smartcheckout/{deviceId}/{leaf}`; demo device `checkout01`, test device `test01`; `sys` is a reserved deviceId. JSON UTF-8, QoS 1. Leaf names follow the guide section 6.1.
+Device topics: `smartcheckout/{deviceId}/{leaf}`; demo device `checkout01`, test device `test01`; `sys` is a reserved deviceId. JSON UTF-8. With the required `PubSubClient@2.8`, device application publishes (`rfid`, `sensor`, online `status`) are QoS 0; LWT is retained QoS 1; `command`/`display` publishers use QoS 1 and the device requests QoS 1 when subscribing. Leaf names follow the guide section 6.1. This corrects the earlier blanket QoS 1 wording, which PubSubClient cannot implement for outbound publishes through its public API.
 
 | Topic leaf | Direction | Publisher → Subscriber | Retained | Payload example |
 |---|---|---|---|---|
@@ -101,8 +102,8 @@ Field rules:
 - **Target files:** `firmware/tests/w04-connected.test.yaml`, `scripts/test-connected.sh`.
 - **Steps:**
   1. Scenario: `wait-serial: 'MQTT_OK|reconnects=0|'`; card 0 → `wait-serial: 'TX|rfid|uid=A1B2C3D4|seq=1|'` and `ITEM_ADDED|uid=A1B2C3D4|sku=SP001|qty=1|total=10000`; trigger IR (control from the spike decision) → `TX|sensor|type=ir|value=1|`; press Confirm → `TX|sensor|type=button|value=confirm|`; `wait-serial: 'RX|command|cmd=ping|'`; `wait-serial: 'RX|display|type=INFO|line1=HELLO N18|'`; `wait-serial: 'RX|command|cmd=reconnect|'`; `wait-serial: 'MQTT_OK|reconnects=1|'`.
-  2. Runner (bash, no `set -x`): preflight kills a stale loop recorded in `evidence/tmp/test-connected.pid`; source env; start `mosquitto_sub -F '%r %t %p' -t "smartcheckout/checkout01/#"` (tester creds, `--cafile`) → `evidence/w04-mqtt-uplink.log`; start a background loop (PID written to the pidfile) that every 3 s publishes `{"cmd":"ping"}` on `command` and `{"type":"INFO","line1":"HELLO N18","line2":"DOWNLINK OK","led":"green","beep":"ok","holdMs":1500}` on `display` (idempotent, safe to repeat); start a one-shot watcher that tails the capture log and, on the first line matching `smartcheckout/checkout01/sensor .*"button"`, waits 2 s and publishes `{"cmd":"reconnect"}` exactly once; run `./scripts/test-firmware.sh --timeout 150000 --serial-log evidence/w04-serial.log tests/w04-connected.test.yaml`; a `trap` kills all background jobs and removes the pidfile; print `TEST_CONNECTED_OK` when the test passes.
-- **Verify:** `./scripts/test-connected.sh` prints `TEST_CONNECTED_OK`; `grep -c '^0 smartcheckout/checkout01/rfid' evidence/w04-mqtt-uplink.log` prints ≥ 1; `grep -c '^0 smartcheckout/checkout01/status .*"online":true' evidence/w04-mqtt-uplink.log` prints ≥ 1 (retain flag 0 = live message from this run, not a stale retained one); `grep -c 'cmd=reconnect|' evidence/w04-serial.log` prints `1`.
+  2. Runner (bash, no `set -x`): preflight kills a stale loop recorded in `evidence/tmp/test-connected.pid`; source env; start `mosquitto_sub -q 1 -F '%q %r %t %p' -t "smartcheckout/checkout01/#"` (tester creds, `--cafile`) → `evidence/w04-mqtt-uplink.log`; fail fast if the capture process is not alive after 2 s; start one background publisher (PID appended to the pidfile, after the runner PID) that waits for the first capture line matching `smartcheckout/checkout01/sensor .*"button"` and then publishes QoS 1, 2 s apart: `{"cmd":"ping"}` on `command`, `{"type":"INFO","line1":"HELLO N18","line2":"DOWNLINK OK","led":"green","beep":"ok","holdMs":1500}` on `display`, two invalid displays (`|` and a newline in `line1`), a `holdMs: 0` display, and `{"cmd":"reconnect"}` exactly once (publishing only after the device's own uplink proves it is subscribed); run `./scripts/test-firmware.sh --timeout 150000 --serial-log evidence/w04-serial.log tests/w04-connected.test.yaml`; a `trap` kills all background jobs and removes the pidfile; print `TEST_CONNECTED_OK` when the test passes.
+- **Verify:** `./scripts/test-connected.sh` prints `TEST_CONNECTED_OK`; `grep -c '^0 0 smartcheckout/checkout01/rfid' evidence/w04-mqtt-uplink.log` prints ≥ 1; `grep -c '^0 0 smartcheckout/checkout01/status .*"online":true' evidence/w04-mqtt-uplink.log` prints ≥ 1 (first field QoS 0; retain flag 0 = live message from this run, not a stale retained one); `grep -c 'cmd=reconnect|' evidence/w04-serial.log` prints `1`.
 
 ### Task 3.5 — W3 regression
 - **Verify:** `./scripts/test-firmware.sh tests/checkout.test.yaml` prints `TEST_FIRMWARE_OK|scenario=tests/checkout.test.yaml`.

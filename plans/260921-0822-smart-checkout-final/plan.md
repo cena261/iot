@@ -45,7 +45,7 @@ Build the complete topic-51 system in `/Users/cena/Documents/IoT_final`. Each wo
 |---|---|---|---|---|
 | 1 | [Repo foundation and W3 baseline port](./phase-01-start.md) | week-03 | 2h | Completed |
 | 2 | [Tool setup and connectivity spike](./phase-02-tool-setup-and-connectivity-spike.md) | week-04 | 2h | Completed |
-| 3 | [W4 connected device](./phase-03-week04-connected-device.md) | week-04 | 3h | Pending |
+| 3 | [W4 connected device](./phase-03-week04-connected-device.md) | week-04 | 3h | Completed |
 | 4 | [W5 middleware](./phase-04-week05-middleware.md) | week-05 | 4h | Pending |
 | 5 | [W6 application dashboard](./phase-05-week06-application-dashboard.md) | week-06 | 3h | Pending |
 | 6 | [W7 automation rules and abnormal scenarios](./phase-06-week07-automation-rules.md) | week-07 | 3h | Pending |

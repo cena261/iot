@@ -17,7 +17,8 @@ Mỗi tuần trong kế hoạch 10 tuần của workbook có một nhánh chứa
 | Nhánh | Nội dung |
 |---|---|
 | `week-03` | Nền tảng repo, firmware mô phỏng cục bộ W2–W3, tài liệu W1–W3 |
-| `week-04` … `week-10` | Mỗi nhánh tạo từ nhánh tuần trước và bổ sung deliverable của tuần |
+| `week-04` | ESP32 → HiveMQ TLS MQTT, topic map, uplink/downlink và reconnect (M2) |
+| `week-05` … `week-10` | Mỗi nhánh tạo từ nhánh tuần trước và bổ sung deliverable của tuần |
 | `main` | Sản phẩm hoàn chỉnh (nhận `week-10` rồi thêm phần mở rộng cuối kỳ) |
 
 ## Cấu trúc thư mục
@@ -41,10 +42,19 @@ python3 -m venv .venv
 ./scripts/install-hooks.sh && ./scripts/test-firmware.sh tests/checkout.test.yaml
 ```
 
+Từ tuần 4, firmware kết nối HiveMQ nên **mọi lần build đều cần `.env`** đã điền theo `docs/setup-guide.md` (thiếu credential thì build báo lỗi `static_assert`).
+
 `test-firmware.sh` build firmware, lint mạch Wokwi, chạy scenario và in `TEST_FIRMWARE_OK|scenario=<scenario>` khi đạt. Cú pháp đầy đủ:
 
 ```text
 scripts/test-firmware.sh [--timeout MS] [--fail-text TEXT] [--serial-log FILE] [--clear-cart] <scenario>
+```
+
+Tuần 4 cần `.env` theo `docs/setup-guide.md`; chạy scenario kết nối kèm capture
+MQTT và downlink bằng:
+
+```bash
+./scripts/test-connected.sh
 ```
 
 ## Bảo mật
@@ -56,5 +66,7 @@ scripts/test-firmware.sh [--timeout MS] [--fail-text TEXT] [--serial-log FILE] [
 
 - [Phạm vi dự án (W1)](docs/project-scope.md)
 - [Báo cáo tuần 2–3](docs/weekly/week-03.md)
+- [MQTT topic map](docs/mqtt-topics.md)
+- [Báo cáo tuần 4](docs/weekly/week-04.md)
 - [Hướng dẫn đề tài 51](Huong_dan_de_tai_51_Smart_Checkout.md)
 - [Kế hoạch triển khai](plans/260921-0822-smart-checkout-final/plan.md)
