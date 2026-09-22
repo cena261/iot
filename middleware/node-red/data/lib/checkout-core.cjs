@@ -170,6 +170,17 @@ function tagReadRecently(cart, irMs) {
   return Object.values(cart.lastScan || {}).some((scanMs) => irMs - scanMs >= 0 && irMs - scanMs < TAG_WINDOW_MS);
 }
 
+// The duplicate rule compares device millis(), which restarts when the device
+// reboots. A reboot cannot be told apart from a network reconnect (both come
+// back online with a small uptime), so old scan timestamps are dropped when the
+// device is new to this Node-RED run, its uptime went down, or it comes back
+// after being offline.
+function scanClockRestarted(prevOnline, prevUptimeS, status) {
+  if (status.online !== true) return false;
+  if (prevOnline === false || prevUptimeS === undefined) return true;
+  return Number.isInteger(status.uptimeS) && status.uptimeS < prevUptimeS;
+}
+
 function tagTimeoutDisplay() {
   return display('TAG_TIMEOUT', 'TAG NOT FOUND', 'SCAN AGAIN', 'red', 'error');
 }
@@ -290,6 +301,7 @@ module.exports = {
   clearCart,
   cartView,
   isValidDeviceId,
+  scanClockRestarted,
   tagReadRecently,
   tagTimeoutDisplay,
   findAbandoned,

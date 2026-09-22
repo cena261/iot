@@ -315,3 +315,13 @@ test('isValidDeviceId accepts normal ids and refuses reserved names', () => {
     assert.equal(core.isValidDeviceId(id), false, id);
   }
 });
+
+test('scanClockRestarted detects a device whose millis() may have restarted', () => {
+  const online = { online: true, uptimeS: 11 };
+  assert.equal(core.scanClockRestarted(undefined, undefined, online), true, 'first seen');
+  assert.equal(core.scanClockRestarted(true, 40, online), true, 'uptime went down');
+  // Two boots can report the same uptime at connect; coming back after offline is enough.
+  assert.equal(core.scanClockRestarted(false, 11, online), true, 'back online after offline');
+  assert.equal(core.scanClockRestarted(true, 11, { online: true, uptimeS: 30 }), false, 'ping while online');
+  assert.equal(core.scanClockRestarted(true, 11, { online: false }), false, 'going offline');
+});
