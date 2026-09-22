@@ -1,7 +1,7 @@
 ---
 phase: 7
 title: "W8 end-to-end integration"
-status: pending
+status: completed
 priority: P1
 effort: "3h"
 dependencies: [6]
@@ -11,6 +11,7 @@ branch: week-08
 # Phase 7: W8 end-to-end integration (milestone M4)
 
 <!-- Updated: Red-team 2026-09-21 - event-triggered remote clear, seq-based latency pairing with 4000 ms ceiling, device-side RTT from serial, evidence tags (no overwrite), single-instance preflight, live-only status checks, dashboard-driven downlink evidence, Wokwi budget -->
+<!-- Updated: 2026-09-22 - scenario order (user-approved split): the IR tag-timeout step moved to the very end, so no checkout depends on the link after that open-ended wait (a slow Wokwi Cloud run lets HiveMQ drop an idle device); still one Wokwi sim per E2E run. Assert tolerates and reports mid-run reconnects (fixture e). Budget read from a machine line WOKWI_MINUTES_LEFT= in the budget file, decremented by the runner. npm scripts use the glob + TAP form. Task 7.4 reuses w06-remote with the user clicking Thanh toán, Thử còi, Xóa giỏ. The user approved switching Wokwi accounts if minutes run short. -->
 
 ## Goal
 
@@ -24,9 +25,9 @@ branch: week-08
 
 - `tests/e2e/capture-mqtt.mjs <out.jsonl>`: subscribes (tester creds) to `smartcheckout/checkout01/#` and `smartcheckout/sys/middleware/status`; writes `{rxMs, topic, retain, payload}` per message; exits on SIGTERM.
 - `tests/e2e/remote-clear-after-checkout.mjs`: after the first `checkout` message, waits for the next live `cart` with `totalQty 1` containing `SP001`, then publishes `request {"action":"clear"}` once and exits. Event-triggered, so latency cannot reorder it. It uses the same link-in node as the dashboard "Xóa giỏ" button.
-- `firmware/tests/w08-e2e.test.yaml` (≤ 200 steps): `MQTT_OK|reconnects=0|` → Coca (`TOTAL 10,000`) → Oreo (`TOTAL 22,000`) → Oreo again after `delay: 300ms` (`DUPLICATE`; device-clock rule, deterministic) → Milk (`TOTAL 30,000`) → Key Fob (`UNKNOWN_ITEM`) → IR (`TX|sensor|type=ir|value=1|`) without scan (`TAG_TIMEOUT`) → Confirm (`CHECKOUT_OK`, screenshot `lcd1` → `../../evidence/tmp/e2e-lcd-checkout.png`, which `e2e.sh` moves to `evidence/<tag>-lcd-checkout.png` after a named-tag run) → Coca (`TOTAL 10,000`) → `RX|display|type=CART_CLEARED|` (remote clear) → Confirm (`EMPTY_CART`).
-- `tests/e2e/assert-e2e-log.mjs <mqtt.jsonl> <serial.log>`: asserts exactly one `checkout` with `total 30000`, `totalQty 3`, `itemCount 3`, 3 distinct SKUs; alerts contain `DUPLICATE_SCAN`, `UNKNOWN_UID`, `TAG_TIMEOUT`, `EMPTY_CART`; a live (retain false) `status online:true` during the run and a live `status online:false` (LWT) after the sim ends. Latency A (broker+middleware, laptop view): for each `rfid` pair with the first later `display` whose type ∈ {`PRODUCT_ADDED`,`DUPLICATE`,`UNKNOWN_ITEM`}; latency B (device round trip): from the serial log, `RX|display|…|ms=` minus `TX|rfid|…|ms=` of the same scan. Prints `LATENCY_A|n=|p50=|max=` and `LATENCY_B|n=|p50=|max=`; fails if either max > 4000 ms.
-- `scripts/e2e.sh [--tag NAME] [--runs N]` (defaults: tag `tmp-<timestamp>` written under `evidence/tmp/`, runs 1; a named tag writes `evidence/<tag>-*`): preflight — middleware up; retained sys status is `online:true` with `instance == $NODE_RED_INSTANCE` (else `E2E_FAIL|stage=foreign-middleware`); `mqtt-smoke` OK; remaining Wokwi budget ≥ runs × 3 min (read from `docs/decisions/connectivity-spike.md`, else `E2E_FAIL|stage=wokwi-budget`). Per run: clear `checkout01`; start capture + remote-clear helper; `./scripts/test-firmware.sh --timeout 180000 --serial-log <out>-run<k>-serial.log tests/w08-e2e.test.yaml`; keep capture 45 s for the LWT; stop helpers (trap); assert; append the run to the budget log. Prints `E2E_OK|tag=<tag>|runs=<N>`.
+- `firmware/tests/w08-e2e.test.yaml` (≤ 200 steps): `MQTT_OK|reconnects=0|` → Coca (`TOTAL 10,000`) → Oreo (`TOTAL 22,000`) → Oreo again after `delay: 300ms` (`DUPLICATE`; device-clock rule, deterministic) → Milk (`TOTAL 30,000`) → Key Fob (`UNKNOWN_ITEM`) → Confirm (`CHECKOUT_OK`, screenshot `lcd1` → `../../evidence/tmp/e2e-lcd-checkout.png`, which `e2e.sh` moves to `evidence/<tag>-lcd-checkout.png` after a named-tag run) → Coca (`TOTAL 10,000`) → `RX|display|type=CART_CLEARED|` (remote clear) → Confirm (`EMPTY_CART`) → IR (`TX|sensor|type=ir|value=1|`) without scan (`TAG_TIMEOUT`) as the last step.
+- `tests/e2e/assert-e2e-log.mjs <mqtt.jsonl> <serial.log>`: asserts exactly one `checkout` with `total 30000`, `totalQty 3`, `itemCount 3`, 3 distinct SKUs; alerts contain `DUPLICATE_SCAN`, `UNKNOWN_UID`, `TAG_TIMEOUT`, `EMPTY_CART`; a live (retain false) `status online:true` during the run and a live `status online:false` (LWT) after the last device event; earlier live offline/online pairs are broker drops that recovered and are reported as `RECONNECTS|n=`. Latency A (broker+middleware, laptop view): the k-th `rfid` pairs with the k-th `display` whose type ∈ {`PRODUCT_ADDED`,`DUPLICATE`,`UNKNOWN_ITEM`} (scans are handled in order; A is clamped at 0 because the two publishers can arrive in either order); latency B (device round trip): from the serial log, `RX|display|…|ms=` minus `TX|rfid|…|ms=` of the same scan. Prints `LATENCY_A|n=|p50=|max=` and `LATENCY_B|n=|p50=|max=`; fails if either max > 4000 ms.
+- `scripts/e2e.sh [--tag NAME] [--runs N]` (defaults: tag `tmp-<timestamp>` written under `evidence/tmp/`, runs 1; a named tag writes `evidence/<tag>-*`): preflight — middleware up; retained sys status is `online:true` with `instance == $NODE_RED_INSTANCE` (else `E2E_FAIL|stage=foreign-middleware`); `mqtt-smoke` OK; remaining Wokwi budget ≥ runs × 3 min (machine line `WOKWI_MINUTES_LEFT=` in `docs/decisions/connectivity-spike.md`, else `E2E_FAIL|stage=wokwi-budget`). Per run: clear `checkout01`; start capture + remote-clear helper; `./scripts/test-firmware.sh --timeout 60000 --serial-log <out>-run<k>-serial.log tests/w08-e2e.test.yaml` (was 180000; the scenario needs about 20 s of simulated time and a stuck run could burn 3–7 wall minutes — user decision 2026-09-22); wait up to 45 s for the LWT; stop helpers (trap); assert; append the run to the budget log and lower `WOKWI_MINUTES_LEFT` by the run's wall-clock minutes. Prints `E2E_OK|tag=<tag>|runs=<N>`.
 
 ## File inventory
 
@@ -34,7 +35,7 @@ branch: week-08
 |---|---|
 | Create | `tests/e2e/capture-mqtt.mjs`, `tests/e2e/remote-clear-after-checkout.mjs`, `tests/e2e/assert-e2e-log.mjs` |
 | Create | `tests/e2e/assert-e2e-log.test.mjs`, `tests/e2e/fixtures/sample-run.jsonl`, `tests/e2e/fixtures/sample-serial.log` |
-| Modify | `package.json` (`"test:e2e-assert": "node --test tests/e2e/"`, `"e2e": "./scripts/e2e.sh"`) |
+| Modify | `package.json` (`"test:e2e-assert": "node --test --test-reporter=tap \"tests/e2e/**/*.test.mjs\""`, `"e2e": "./scripts/e2e.sh"`) |
 | Create | `firmware/tests/w08-e2e.test.yaml` |
 | Create | `scripts/e2e.sh` |
 | Create | `evidence/w08-*` (generated, tracked) |
@@ -50,7 +51,7 @@ branch: week-08
 - **Verify:** `npm run test:unit && npm run test:middleware && npm run test:dashboard` print `# fail 0` each.
 
 ### Task 7.1 — Assertion script (test-first against fixtures)
-- **Steps:** hand-write realistic fixtures matching the contract; `assert-e2e-log.test.mjs` asserts the script passes on them and fails when (a) the checkout total is 29000, (b) the live LWT line is removed, (c) a `PRODUCT_ADDED` display arrives 4500 ms after its `rfid`, (d) `TAG_TIMEOUT` display is the only display after an `rfid` (must not be paired). Then implement.
+- **Steps:** hand-write realistic fixtures matching the contract; `assert-e2e-log.test.mjs` asserts the script passes on them and fails when (a) the checkout total is 29000, (b) the live LWT line is removed, (c) a `PRODUCT_ADDED` display arrives 4500 ms after its `rfid`, (d) `TAG_TIMEOUT` display is the only display after an `rfid` (must not be paired); (e) a mid-run live offline/online pair is reported as a reconnect and not mistaken for the final LWT. Then implement.
 - **Verify:** `npm run test:e2e-assert` prints `# fail 0`.
 
 ### Task 7.2 — Capture and remote helpers
@@ -62,7 +63,7 @@ branch: week-08
 - **Verify:** `./scripts/e2e.sh --tag w08 --runs 2` prints `E2E_OK|tag=w08|runs=2` and two `LATENCY_A|…` + two `LATENCY_B|…` lines; `test -s evidence/w08-lcd-checkout.png && echo SHOT_OK` prints `SHOT_OK`.
 
 ### Task 7.4 — Dashboard-driven downlink evidence
-- **Steps:** with the VS Code Wokwi simulator running (or a background `test-firmware.sh` run of `tests/w06-remote.test.yaml`), scan one item, then press "Xóa giỏ" and "Thanh toán" on the dashboard (agent-browser, or the user), and save `evidence/w08-dashboard.png`; record in `docs/e2e-results.md` that the dashboard buttons and the MQTT `request` topic feed the same link-in nodes.
+- **Steps:** with a background `test-firmware.sh` run of `tests/w06-remote.test.yaml` (it scans one item, then waits for a beep and a cleared cart), the user presses "Thanh toán", then "Thử còi", then "Xóa giỏ" on the dashboard, and save `evidence/w08-dashboard.png`; record in `docs/e2e-results.md` that the dashboard buttons and the MQTT `request` topic feed the same link-in nodes.
 - **Verify:** `test -s evidence/w08-dashboard.png && echo SHOT_OK` prints `SHOT_OK`.
 
 ### Task 7.5 — Fix loop (only if 7.3 fails)

@@ -49,7 +49,11 @@ Hạn mức áp dụng cho mỗi tài khoản. Tài khoản thứ nhất đã d�
 Quy tắc:
 
 - Mỗi lần chạy CLI đều ghi vào bảng nhật ký bên dưới (ngày, scenario, số phút, tài khoản).
-- Khi tài khoản đang dùng còn **dưới 10 phút**, dừng chạy CLI. Thay bằng simulator trong VS Code để demo thủ công, test Node dạng black-box và bằng chứng xanh gần nhất, hoặc chuyển sang tài khoản khác.
+- `scripts/e2e.sh` cần ít nhất 3 phút cho mỗi lần chạy (dòng `WOKWI_MINUTES_LEFT=`) và giới hạn mỗi lần ở 60 giây mô phỏng. Khi không đủ phút, đổi sang tài khoản Wokwi khác (nhóm đã đồng ý) rồi đặt lại số phút; nếu không có tài khoản khác thì dùng simulator trong VS Code, test Node dạng black-box và bằng chứng xanh gần nhất.
+
+Số phút CI còn lại của tài khoản đang dùng (ước tính; `scripts/e2e.sh` đọc dòng này, từ chối chạy khi không đủ 3 phút cho mỗi lần chạy, và tự trừ sau mỗi lần chạy). Khi đổi sang tài khoản Wokwi khác, cập nhật token trong Keychain và đặt lại số này.
+
+WOKWI_MINUTES_LEFT=12
 
 ## Nhật ký chạy Wokwi CLI
 
@@ -74,5 +78,11 @@ Quy tắc:
 | 2026-09-21 | 2 | `tests/w07-tag-cancel.test.yaml` (Phase 6, sau khi nới R4 lên 10 s) | 120 s mô phỏng, 289 s thật | không đạt: không còn `TAG_TIMEOUT`, nhưng MQTT bị broker ngắt lặp lại khi mô phỏng chạy chậm (keepalive) |
 | 2026-09-21 | 2 | `tests/w07-tag-cancel.test.yaml` (Phase 6, bỏ bước checkout ở cuối) | khoảng 12 s | lỗi transport `1006`, chạy lại 1 lần |
 | 2026-09-21 | 2 | `tests/w07-tag-cancel.test.yaml` (Phase 6, lần chạy lại) | khoảng 80 s | đạt, không có `TAG_TIMEOUT` |
+| 2026-09-22 | hiện tại | `tests/w08-e2e.test.yaml` (`scripts/e2e.sh`, tag `tmp-20260922-122123`, lần 1) | khoảng 15 s | không đạt: lỗi transport `1006`, chạy lại 1 lần |
+| 2026-09-22 | hiện tại | `tests/w08-e2e.test.yaml` (`scripts/e2e.sh`, tag `tmp-20260922-122242`, lần 1) | khoảng 86 s | đạt |
+| 2026-09-22 | hiện tại | `tests/w08-e2e.test.yaml` (`scripts/e2e.sh`, tag `w08`, lần 1) | khoảng 77 s | đạt |
+| 2026-09-22 | hiện tại | `tests/w08-e2e.test.yaml` (`scripts/e2e.sh`, tag `w08`, lần 2) | khoảng 95 s | đạt |
+| 2026-09-22 | hiện tại | `tests/w06-remote.test.yaml` (Phase 7, người dùng bấm Thanh toán, Thử còi, Xóa giỏ trên dashboard) | khoảng 110 s | đạt |
+| 2026-09-22 | hiện tại | `tests/w08-e2e.test.yaml` (`scripts/e2e.sh`, tag `tmp-20260922-125658`, lần 1) | khoảng 100 s | đạt |
 
-Phase 6 dùng 6 lần chạy (kế hoạch là 3) vì hai lỗi thời gian thật được phát hiện nhờ test: R4 đo bằng đồng hồ Node-RED, và mô phỏng chạy chậm làm broker ngắt kết nối khi thiết bị đứng yên. Tài khoản 2 còn khoảng 23 phút (ước tính từ số 37 người dùng đọc trên dashboard).
+Số phút còn lại hiện tại: xem dòng `WOKWI_MINUTES_LEFT=` ở trên (runner tự cập nhật; các lần chạy thủ công được trừ bằng tay).

@@ -21,7 +21,8 @@ Mỗi tuần trong kế hoạch 10 tuần của workbook có một nhánh chứa
 | `week-05` | Node-RED middleware (Product DB, giỏ hàng, rule, log), firmware thin edge |
 | `week-06` | Dashboard 2.0 (giỏ hàng, cảnh báo, hóa đơn mô phỏng, điều khiển từ xa), đủ 4 tầng (M3) |
 | `week-07` | Rule tự động và tình huống bất thường: tag timeout, thiết bị offline, giỏ bỏ dở, thiết bị báo không phản hồi; bảng TC01–TC11 |
-| `week-08` … `week-10` | Mỗi nhánh tạo từ nhánh tuần trước và bổ sung deliverable của tuần |
+| `week-08` | End-to-end hai chiều (M4): `scripts/e2e.sh` chạy kịch bản chuẩn 30.000 đ + lỗi + xóa giỏ từ xa, đo độ trễ |
+| `week-09` … `week-10` | Mỗi nhánh tạo từ nhánh tuần trước và bổ sung deliverable của tuần |
 | `main` | Sản phẩm hoàn chỉnh (nhận `week-10` rồi thêm phần mở rộng cuối kỳ) |
 
 ## Cấu trúc thư mục
@@ -46,10 +47,12 @@ python3 -m venv .venv
 .venv/bin/python -m pip install platformio==6.2.0
 npm install
 ./scripts/install-hooks.sh
-./scripts/middleware.sh up && ./scripts/test-firmware.sh --clear-cart tests/w05-middleware.test.yaml
+./scripts/middleware.sh up && ./scripts/e2e.sh --runs 1
 ```
 
-Kiểm thử không tốn phút Wokwi: `npm run test:unit` (logic thuần), `npm run test:middleware` (black-box qua HiveMQ) và `npm run test:dashboard` (đăng nhập dashboard); hai lệnh sau cần Node-RED đang chạy.
+`scripts/e2e.sh` chạy toàn bộ luồng hai chiều trên Wokwi, kiểm tra log MQTT + serial và in `E2E_OK|tag=…|runs=…` cùng độ trễ `LATENCY_A`/`LATENCY_B`. Mỗi lần chạy tốn khoảng 1,5–2 phút CI Wokwi (runner trừ số phút làm tròn lên) (xem `WOKWI_MINUTES_LEFT` trong `docs/decisions/connectivity-spike.md`).
+
+Kiểm thử không tốn phút Wokwi: `npm run test:e2e-assert` (script kiểm tra log E2E), `npm run test:unit` (logic thuần), `npm run test:middleware` (black-box qua HiveMQ) và `npm run test:dashboard` (đăng nhập dashboard); hai lệnh sau cần Node-RED đang chạy.
 
 Dashboard: <http://127.0.0.1:1880/dashboard> (tài khoản `DASHBOARD_USER` / `DASHBOARD_PASS` trong `.env`).
 
@@ -85,5 +88,7 @@ MQTT và downlink bằng:
 - [Báo cáo tuần 6](docs/weekly/week-06.md)
 - [Bảng test case TC01–TC11](docs/test-cases.md)
 - [Báo cáo tuần 7](docs/weekly/week-07.md)
+- [Kết quả end-to-end](docs/e2e-results.md)
+- [Báo cáo tuần 8](docs/weekly/week-08.md)
 - [Hướng dẫn đề tài 51](Huong_dan_de_tai_51_Smart_Checkout.md)
 - [Kế hoạch triển khai](plans/260921-0822-smart-checkout-final/plan.md)

@@ -1,0 +1,35 @@
+ets Jul 29 2019 12:21:46
+
+rst:0x1 (POWERON_RESET),boot:0x13 (SPI_FAST_FLASH_BOOT)
+configsip: 0, SPIWP:0xee
+clk_drv:0x00,q_drv:0x00,d_drv:0x00,cs0_drv:0x00,hd_drv:0x00,wp_drv:0x00
+mode:DIO, clock div:2
+load:0x3fff0030,len:1156
+load:0x40078000,len:11456
+ho 0 tail 12 room 4
+load:0x40080400,len:2972
+entry 0x400805dc
+READY
+WIFI_OK|ip=10.13.37.2|
+NTP_OK|
+TX|status|online=1|
+MQTT_OK|reconnects=0|TX|rfid|uid=A1B2C3D4|seq=1|ms=9630|
+RX|display|type=PRODUCT_ADDED|line1=Coca Cola|line2=TOTAL 10,000|ms=9869|
+TX|rfid|uid=11223344|seq=2|ms=10130|
+RX|display|type=PRODUCT_ADDED|line1=Oreo|line2=TOTAL 22,000|ms=10366|
+TX|rfid|uid=11223344|seq=3|ms=10676|
+RX|display|type=DUPLICATE|line1=DUPLICATE|line2=TOTAL 22,000|ms=10908|
+TX|rfid|uid=55667788|seq=4|ms=11166|
+RX|display|type=PRODUCT_ADDED|line1=Milk|line2=TOTAL 30,000|ms=11401|
+TX|rfid|uid=C0FFEE99|seq=5|ms=11661|
+RX|display|type=UNKNOWN_ITEM|line1=UNKNOWN ITEM|line2=TOTAL 30,000|ms=11896|
+TX|sensor|type=button|value=confirm|seq=6|ms=12301|
+RX|display|type=CHECKOUT_OK|line1=CHECKOUT OK|line2=TOTAL 30,000|ms=12521|
+TX|rfid|uid=A1B2C3D4|seq=7|ms=12782|
+RX|display|type=PRODUCT_ADDED|line1=Coca Cola|line2=TOTAL 10,000|ms=13019|
+RX|display|type=CART_CLEARED|line1=CART CLEARED|line2=SCAN ITEM|ms=13230|
+TX|sensor|type=button|value=confirm|seq=8|ms=13384|
+RX|display|type=EMPTY_CART|line1=EMPTY CART|line2=SCAN ITEM FIRST|ms=13605|
+TX|sensor|type=ir|value=1|seq=9|ms=13660|
+TX|sensor|type=ir|value=0|seq=10|ms=13720|
+RX|display|type=TAG_TIMEOUT|
