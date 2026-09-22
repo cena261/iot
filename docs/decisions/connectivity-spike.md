@@ -66,8 +66,13 @@ Quy tắc:
 | 2026-09-21 | 2 | (người dùng xem dashboard) | — | còn 37/50 phút trước Phase 4 |
 | 2026-09-21 | 2 | `--clear-cart tests/w05-middleware.test.yaml` (Phase 4) | khoảng 59 s | đạt |
 | 2026-09-21 | 2 | `./scripts/test-connected.sh` (hồi quy Phase 4) | khoảng 68 s | đạt |
-
 | 2026-09-21 | 2 | `--clear-cart tests/w05-middleware.test.yaml` (sau khi sửa theo review) | khoảng 43 s | đạt |
 | 2026-09-21 | 2 | `tests/w06-remote.test.yaml` (Phase 5, người vận hành bấm nút dashboard) | khoảng 60 s | đạt |
+| 2026-09-21 | 2 | `tests/w07-no-response.test.yaml` (Phase 6, Node-RED tắt) | khoảng 44 s | đạt |
+| 2026-09-21 | 2 | `tests/w07-tag-timeout.test.yaml` (Phase 6) | khoảng 61 s | đạt |
+| 2026-09-21 | 2 | `tests/w07-tag-cancel.test.yaml` (Phase 6) | khoảng 52 s | không đạt: `TAG_TIMEOUT` vì mô phỏng chậm hơn thời gian thực (1 s thiết bị ≈ 5 s thật) |
+| 2026-09-21 | 2 | `tests/w07-tag-cancel.test.yaml` (Phase 6, sau khi nới R4 lên 10 s) | 120 s mô phỏng, 289 s thật | không đạt: không còn `TAG_TIMEOUT`, nhưng MQTT bị broker ngắt lặp lại khi mô phỏng chạy chậm (keepalive) |
+| 2026-09-21 | 2 | `tests/w07-tag-cancel.test.yaml` (Phase 6, bỏ bước checkout ở cuối) | khoảng 12 s | lỗi transport `1006`, chạy lại 1 lần |
+| 2026-09-21 | 2 | `tests/w07-tag-cancel.test.yaml` (Phase 6, lần chạy lại) | khoảng 80 s | đạt, không có `TAG_TIMEOUT` |
 
-Tài khoản 2 còn khoảng 33 phút (ước tính từ số 37 người dùng đọc trên dashboard).
+Phase 6 dùng 6 lần chạy (kế hoạch là 3) vì hai lỗi thời gian thật được phát hiện nhờ test: R4 đo bằng đồng hồ Node-RED, và mô phỏng chạy chậm làm broker ngắt kết nối khi thiết bị đứng yên. Tài khoản 2 còn khoảng 23 phút (ước tính từ số 37 người dùng đọc trên dashboard).

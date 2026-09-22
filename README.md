@@ -20,7 +20,8 @@ Mỗi tuần trong kế hoạch 10 tuần của workbook có một nhánh chứa
 | `week-04` | ESP32 → HiveMQ TLS MQTT, topic map, uplink/downlink và reconnect (M2) |
 | `week-05` | Node-RED middleware (Product DB, giỏ hàng, rule, log), firmware thin edge |
 | `week-06` | Dashboard 2.0 (giỏ hàng, cảnh báo, hóa đơn mô phỏng, điều khiển từ xa), đủ 4 tầng (M3) |
-| `week-07` … `week-10` | Mỗi nhánh tạo từ nhánh tuần trước và bổ sung deliverable của tuần |
+| `week-07` | Rule tự động và tình huống bất thường: tag timeout, thiết bị offline, giỏ bỏ dở, thiết bị báo không phản hồi; bảng TC01–TC11 |
+| `week-08` … `week-10` | Mỗi nhánh tạo từ nhánh tuần trước và bổ sung deliverable của tuần |
 | `main` | Sản phẩm hoàn chỉnh (nhận `week-10` rồi thêm phần mở rộng cuối kỳ) |
 
 ## Cấu trúc thư mục
@@ -82,5 +83,7 @@ MQTT và downlink bằng:
 - [Báo cáo tuần 5](docs/weekly/week-05.md)
 - [Dashboard](docs/dashboard.md)
 - [Báo cáo tuần 6](docs/weekly/week-06.md)
+- [Bảng test case TC01–TC11](docs/test-cases.md)
+- [Báo cáo tuần 7](docs/weekly/week-07.md)
 - [Hướng dẫn đề tài 51](Huong_dan_de_tai_51_Smart_Checkout.md)
 - [Kế hoạch triển khai](plans/260921-0822-smart-checkout-final/plan.md)

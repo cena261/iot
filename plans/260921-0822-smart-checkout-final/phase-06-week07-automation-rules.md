@@ -1,7 +1,7 @@
 ---
 phase: 6
 title: "W7 automation rules and abnormal scenarios"
-status: pending
+status: completed
 priority: P1
 effort: "3h"
 dependencies: [5]
@@ -11,6 +11,7 @@ branch: week-07
 # Phase 6: W7 automation rules and abnormal scenarios
 
 <!-- Updated: Red-team 2026-09-21 - R5 prev-undefined and retained semantics, memory-store deviceOnline, sys topic excluded by level, PIR timing attrs + edge proof, no-timeout via --fail-text, E1 6000 ms, guide state machine mapping, TC10/TC11 marked manual -->
+<!-- Updated: 2026-09-21 - R4 timer waits 10 s of Node-RED time (5 s rule + 5 s network margin): in Wokwi the tag message reached Node-RED 5.2 s after IR although the device read it 1 s after IR, so a 5 s wall-clock timer raised a false TAG_TIMEOUT (user chose this over a device-side timer). R5 adds the first-ever-online row. The tag-cancel scenario ends after the 12 s wait: with the Confirm/CHECKOUT_OK tail, a slow Wokwi Cloud run (≈2.4× real time) let HiveMQ drop the idle device (keepalive runs on simulated time, broker grace on wall time), so checkout is proven by w05 and the black-box tests instead. Keepalive stays 15 s (raising it cannot help while the slowdown exceeds 1.5× and would delay offline alerts). -->
 
 ## Goal
 
@@ -27,7 +28,7 @@ Add the remaining automation and fault handling so the system has six middleware
 | R1 | Unknown UID | Node-RED | UID not in Product DB → `UNKNOWN_ITEM` display, `UNKNOWN_UID` alert, total unchanged (phase 4) |
 | R2 | Duplicate scan | Node-RED | same UID < 2000 ms on the device clock → `DUPLICATE` display, `DUPLICATE_SCAN` alert (phase 4) |
 | R3 | Checkout validation | Node-RED | confirm on empty cart → `EMPTY_CART`; non-empty → order + `CHECKOUT_OK` + reset (phase 4) |
-| R4 | Tag timeout | Node-RED | `sensor ir=1` and no validated `rfid` from the same device within 5000 ms → `TAG_TIMEOUT` display (`TAG NOT FOUND`/`SCAN AGAIN`), alert |
+| R4 | Tag timeout | Node-RED | `sensor ir=1` and no validated `rfid` from the same device within 5000 ms (Node-RED timer 10 s: 5 s rule + 5 s network margin) → `TAG_TIMEOUT` display (`TAG NOT FOUND`/`SCAN AGAIN`), alert |
 | R5 | Device offline | Node-RED | live (non-retained) `status online=false` (LWT) → `DEVICE_OFFLINE` alert, dashboard offline; live `online=true` after offline → `DEVICE_ONLINE` log line only |
 | R6 | Abandoned cart | Node-RED scheduler | cart `SCANNING` and no activity for `CART_IDLE_TIMEOUT_S` (default 300) → clear, `CART_ABANDONED` alert, `CART_CLEARED` display |
 | E1 | No response | ESP32 | after publishing `rfid` or `button`, no `display` within 6000 ms → LCD `NO RESPONSE`/`CHECK SERVER`, red LED, serial `NO_RESPONSE|after=<rfid|button>|` (6000 ms > the 4000 ms E2E latency ceiling in phase 7) |
@@ -64,7 +65,7 @@ State machine (document in `docs/node-red-flow.md`, mapped to the guide section 
 
 ### Task 6.2 — Flows for R4, R5, R6
 - **Steps:** R4: validated `sensor` `ir` value 1 → `msg.topic = deviceId` → trigger node (send nothing, then after 5 s send the timeout msg, handle each `msg.topic` independently); every validated `rfid` for that device sends `{topic: deviceId, reset: true}`. Timeout → function → `display` + `alert` + log. R5: `mqtt in smartcheckout/+/status` → function using `msg.retain` → alert/log; dashboard status updates. R6: inject every 10 s → `findAbandoned` over `global.carts` → `clearCart` + `CART_ABANDONED` + `CART_CLEARED`.
-- **Verify:** extend `middleware-mqtt.test.mjs`: (a) `test01/sensor ir=1`, no rfid → within 8 s live `display TAG_TIMEOUT` and `alert TAG_TIMEOUT`; (b) `ir=1` then a known `rfid` after 1 s → no `TAG_TIMEOUT` within 7 s; (c) publish non-retained `test01/status {"deviceId":"test01","online":true}`, then non-retained `{"deviceId":"test01","online":false}` → `alert DEVICE_OFFLINE` within 5 s. Retained-message semantics are covered by the unit table only: a broker delivers a new retained publish to already-connected subscribers with retain flag 0, so it cannot be black-box tested without restarting Node-RED; the Node-RED restart case is checked manually once (`./scripts/middleware.sh down && up` after an E2E run → no `DEVICE_OFFLINE` toast). `npm run test:middleware` prints `# fail 0` on two consecutive runs.
+- **Verify:** extend `middleware-mqtt.test.mjs`: (a) `test01/sensor ir=1`, no rfid → within 13 s live `display TAG_TIMEOUT` and `alert TAG_TIMEOUT`; (b) `ir=1` then a known `rfid` after 1 s → no `TAG_TIMEOUT` within 12 s; (c) publish non-retained `test01/status {"deviceId":"test01","online":true}`, then non-retained `{"deviceId":"test01","online":false}` → `alert DEVICE_OFFLINE` within 5 s. Retained-message semantics are covered by the unit table only: a broker delivers a new retained publish to already-connected subscribers with retain flag 0, so it cannot be black-box tested without restarting Node-RED; the Node-RED restart case is checked manually once (`./scripts/middleware.sh down && up` after an E2E run → no `DEVICE_OFFLINE` toast). `npm run test:middleware` prints `# fail 0` on two consecutive runs.
 
 ### Task 6.3 — Device response timeout (E1)
 - **Steps:** after each `rfid`/`button` publish arm a 6000 ms timer; any `display` disarms it; on expiry show `NO RESPONSE`/`CHECK SERVER`, red LED, error beep, print `NO_RESPONSE|after=<kind>|`.
@@ -73,7 +74,7 @@ State machine (document in `docs/node-red-flow.md`, mapped to the guide section 
 ### Task 6.4 — Rules scenarios on the device
 - **Steps:**
   1. `w07-tag-timeout.test.yaml`: `MQTT_OK`; trigger IR with the recorded control (or press `irSensor`) → `wait-serial: 'TX|sensor|type=ir|value=1|'` (proves the edge) → `wait-serial: 'RX|display|type=TAG_TIMEOUT|'`.
-  2. `w07-tag-cancel.test.yaml`: `MQTT_OK`; trigger IR → `TX|sensor|type=ir|value=1|` → `delay: 1000ms` → card 0 → `RX|display|type=PRODUCT_ADDED|` → `delay: 7000ms` → Confirm → `RX|display|type=CHECKOUT_OK|`. Run with `--fail-text 'RX|display|type=TAG_TIMEOUT|'` so any timeout fails the run.
+  2. `w07-tag-cancel.test.yaml`: `MQTT_OK`; trigger IR → `TX|sensor|type=ir|value=1|` → `delay: 1000ms` → card 0 → `RX|display|type=PRODUCT_ADDED|` → `delay: 12000ms` (end; no `TAG_TIMEOUT` may appear). Run with `--fail-text 'RX|display|type=TAG_TIMEOUT|'` so any timeout fails the run.
   3. R6 manual evidence (TC10): `CART_IDLE_TIMEOUT_S=20 ./scripts/middleware.sh up`, scan one item in the VS Code Wokwi simulator, wait 30 s, screenshot the dashboard alert to `evidence/w07-cart-abandoned.png` (agent-browser or user); restore with `./scripts/middleware.sh up`.
 - **Verify:** `./scripts/test-firmware.sh --clear-cart --serial-log evidence/w07-tag-timeout.log tests/w07-tag-timeout.test.yaml` and `./scripts/test-firmware.sh --clear-cart --fail-text 'RX|display|type=TAG_TIMEOUT|' --serial-log evidence/w07-tag-cancel.log tests/w07-tag-cancel.test.yaml` both print `TEST_FIRMWARE_OK|…`; `test -s evidence/w07-cart-abandoned.png && echo SHOT_OK` prints `SHOT_OK`.
 
