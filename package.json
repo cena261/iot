@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "test:unit": "node --test --test-reporter=tap \"tests/unit/**/*.test.mjs\"",
-    "test:middleware": "node --env-file=.env --test --test-reporter=tap \"tests/middleware/**/*.test.mjs\"",
+    "test:middleware": "node --env-file=.env --test --test-reporter=tap --test-concurrency=1 \"tests/middleware/**/*.test.mjs\"",
     "test:dashboard": "node --env-file=.env --test --test-reporter=tap \"tests/dashboard/**/*.test.mjs\"",
     "test:e2e-assert": "node --test --test-reporter=tap \"tests/e2e/**/*.test.mjs\"",
     "e2e": "./scripts/e2e.sh"

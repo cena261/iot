@@ -33,6 +33,8 @@ function copyCart(cart) {
   return JSON.parse(JSON.stringify(cart));
 }
 
+const ORDER_HISTORY_LIMIT = 100;
+
 function groupThousands(n, separator) {
   return String(Math.trunc(n)).replace(/\B(?=(\d{3})+(?!\d))/g, separator);
 }
@@ -294,6 +296,48 @@ function receiptLines(order) {
   ];
 }
 
+// Telegram receipt (main branch only). parse_mode is HTML, so any text coming
+// from the Product DB is escaped before it reaches the message.
+function escapeHtml(text) {
+  return String(text)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function formatReceipt(order) {
+  const at = new Date(order.ts);
+  const lines = [
+    '<b>Smart Checkout N18</b>',
+    `Mã đơn: ${escapeHtml(order.orderId)}`,
+    `Thời gian: ${VN_DATE.format(at)} ${VN_TIME.format(at)}`,
+    '',
+    ...order.items.map((item) => `${escapeHtml(item.name)} x${item.qty} — ${formatVnd(item.subtotal)}`),
+    '',
+    `<b>TỔNG: ${formatVnd(order.total)}</b>`,
+    'Cảm ơn quý khách!',
+  ];
+  return lines.join('\n');
+}
+
+// Order history kept newest-first and capped, so the context store cannot grow
+// without bound between demos.
+function appendOrder(orders, order) {
+  return [order, ...(Array.isArray(orders) ? orders : [])].slice(0, ORDER_HISTORY_LIMIT);
+}
+
+// "Today" is the calendar day in Vietnam, not UTC: an order at 00:30 local is
+// still today even though UTC is still on the previous date.
+function revenueToday(orders, nowIso) {
+  const today = VN_DATE.format(new Date(nowIso));
+  return (Array.isArray(orders) ? orders : []).reduce(
+    (acc, order) => (VN_DATE.format(new Date(order.ts)) === today
+      ? { count: acc.count + 1, total: acc.total + order.total }
+      : acc),
+    { count: 0, total: 0 },
+  );
+}
+
 function logLine(deviceId, event, fields, nowIso) {
   return { ts: nowIso, deviceId, event, ...fields };
 }
@@ -319,4 +363,8 @@ module.exports = {
   dashboardRows,
   orderRow,
   receiptLines,
+  formatReceipt,
+  appendOrder,
+  revenueToday,
+  ORDER_HISTORY_LIMIT,
 };

@@ -325,3 +325,64 @@ test('scanClockRestarted detects a device whose millis() may have restarted', ()
   assert.equal(core.scanClockRestarted(true, 11, { online: true, uptimeS: 30 }), false, 'ping while online');
   assert.equal(core.scanClockRestarted(true, 11, { online: false }), false, 'going offline');
 });
+
+test('formatReceipt renders the Telegram receipt for the guide order', () => {
+  const text = core.formatReceipt(guideOrder());
+  assert.match(text, /Smart Checkout N18/);
+  assert.match(text, /ORD-20260921-0003/);
+  assert.ok(text.includes('Coca Cola x1'), text);
+  assert.ok(text.includes('Oreo x1'), text);
+  assert.ok(text.includes('Milk x1'), text);
+  assert.ok(text.includes('30.000 đ'), text);
+  assert.ok(text.includes('20:05:09'), text);
+});
+
+test('formatReceipt escapes HTML so a product name cannot inject markup', () => {
+  const order = {
+    orderId: 'ORD-20260921-0004',
+    items: [{ sku: 'SP009', name: '<b>Trà</b> & Sữa', qty: 2, price: 5000, subtotal: 10000 }],
+    itemCount: 1,
+    totalQty: 2,
+    total: 10000,
+    status: 'SUCCESS',
+    ts: '2026-09-21T13:05:09.000Z',
+  };
+  const text = core.formatReceipt(order);
+  assert.ok(text.includes('&lt;b&gt;Trà&lt;/b&gt; &amp; Sữa'), text);
+  assert.ok(!text.includes('<b>Trà</b>'), 'raw markup must not survive');
+});
+
+test('appendOrder keeps at most the 100 newest orders', () => {
+  let orders = [];
+  for (let i = 1; i <= 105; i += 1) {
+    orders = core.appendOrder(orders, { orderId: `ORD-20260921-${String(i).padStart(4, '0')}`, total: i, ts: '2026-09-21T13:05:09.000Z' });
+  }
+  assert.equal(orders.length, 100);
+  assert.equal(orders[0].orderId, 'ORD-20260921-0105', 'newest first');
+  assert.equal(orders[99].orderId, 'ORD-20260921-0006', 'oldest kept');
+});
+
+test('appendOrder tolerates a missing history', () => {
+  const orders = core.appendOrder(undefined, { orderId: 'ORD-20260921-0001', total: 1000, ts: '2026-09-21T13:05:09.000Z' });
+  assert.equal(orders.length, 1);
+});
+
+test('revenueToday counts only orders from the same Vietnam day', () => {
+  const orders = [
+    { orderId: 'a', total: 30000, ts: '2026-09-21T13:05:09.000Z' },
+    { orderId: 'b', total: 12000, ts: '2026-09-21T01:00:00.000Z' },
+    // 17:30 UTC on the 20th is already 00:30 on the 21st in Vietnam.
+    { orderId: 'c', total: 5000, ts: '2026-09-20T17:30:00.000Z' },
+    // 16:59 UTC on the 21st is still the 21st (23:59) in Vietnam.
+    { orderId: 'd', total: 1000, ts: '2026-09-21T16:59:00.000Z' },
+    // 17:00 UTC on the 21st is already the 22nd in Vietnam.
+    { orderId: 'e', total: 7000, ts: '2026-09-21T17:00:00.000Z' },
+  ];
+  const now = '2026-09-21T13:05:09.000Z';
+  assert.deepEqual(core.revenueToday(orders, now), { count: 4, total: 48000 });
+});
+
+test('revenueToday returns zeros for an empty history', () => {
+  assert.deepEqual(core.revenueToday([], '2026-09-21T13:05:09.000Z'), { count: 0, total: 0 });
+  assert.deepEqual(core.revenueToday(undefined, '2026-09-21T13:05:09.000Z'), { count: 0, total: 0 });
+});
