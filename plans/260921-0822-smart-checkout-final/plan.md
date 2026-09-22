@@ -50,7 +50,7 @@ Build the complete topic-51 system in `/Users/cena/Documents/IoT_final`. Each wo
 | 5 | [W6 application dashboard](./phase-05-week06-application-dashboard.md) | week-06 | 3h | Completed |
 | 6 | [W7 automation rules and abnormal scenarios](./phase-06-week07-automation-rules.md) | week-07 | 3h | Completed |
 | 7 | [W8 end-to-end integration](./phase-07-week08-end-to-end.md) | week-08 | 3h | Completed |
-| 8 | [W9 test report and documentation](./phase-08-week09-test-and-docs.md) | week-09 | 3h | Pending |
+| 8 | [W9 test report and documentation](./phase-08-week09-test-and-docs.md) | week-09 | 3h | Completed |
 | 9 | [W10 final deliverables](./phase-09-week10-final-deliverables.md) | week-10 | 2h | Pending |
 | 10 | [Main final extras](./phase-10-main-final-extras.md) | main | 2h | Pending |
 
