@@ -1,3 +1,5 @@
+// Implementation of the device network layer: connect (Wi-Fi → NTP → TLS →
+// MQTT), publish input events, validate and hand over incoming messages.
 #include "mqtt_link.h"
 
 #include <ArduinoJson.h>
@@ -36,6 +38,8 @@ bool isDisplayText(const char *value) {
 
 MqttLink *MqttLink::instance_ = nullptr;
 
+// Configures the TLS/MQTT client and starts the Wi-Fi association. Nothing
+// blocks here; the connection is made from loop().
 void MqttLink::begin(CommandHandler commandHandler,
                      DisplayHandler displayHandler) {
   commandHandler_ = commandHandler;
@@ -55,6 +59,8 @@ void MqttLink::begin(CommandHandler commandHandler,
   WiFi.begin("Wokwi-GUEST", "", 6);
 }
 
+// Drives the link: keeps Wi-Fi/time ready, services MQTT, reconnects with a
+// backoff, and reports a session that the broker or the network closed.
 void MqttLink::loop() {
   serviceWifiAndTime();
   if (!wifiReady_ || !timeReady_) return;
@@ -80,6 +86,8 @@ void MqttLink::loop() {
   if (static_cast<int32_t>(millis() - nextAttemptAt_) >= 0) attemptConnect();
 }
 
+// Wi-Fi association and SNTP. A wrong clock makes the TLS handshake fail, so
+// MQTT is only attempted once the time is plausible.
 void MqttLink::serviceWifiAndTime() {
   if (WiFi.status() != WL_CONNECTED) {
     if (wifiReady_) {
@@ -111,6 +119,8 @@ void MqttLink::serviceWifiAndTime() {
   }
 }
 
+// One blocking connect attempt (bounded by the timeouts in config.h): LWT on
+// the retained `status` topic, then subscribe to `command` and `display`.
 void MqttLink::attemptConnect() {
   char clientId[64];
   char statusTopic[96];
@@ -223,6 +233,9 @@ void MqttLink::receiveThunk(char *topic, byte *payload, unsigned int length) {
   if (instance_ != nullptr) instance_->receive(topic, payload, length);
 }
 
+// Validates an incoming message before it can reach the screen: JSON, known
+// display type/led/beep, printable ASCII without '|' (the serial separator)
+// and an integer holdMs; anything else is reported as RX_INVALID.
 void MqttLink::receive(char *topic, byte *payload, unsigned int length) {
   JsonDocument document;
   const DeserializationError error = deserializeJson(document, payload, length);

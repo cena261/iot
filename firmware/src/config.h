@@ -1,3 +1,6 @@
+// Pins, timings and build-time credentials for the Smart Checkout device.
+// MQTT_HOST/USER/PASS/DEVICE_ID come from the .env through platformio.ini
+// build flags, so no credential is stored in the repository.
 #pragma once
 
 #include <Arduino.h>

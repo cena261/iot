@@ -154,6 +154,7 @@ void handleMqttDisplay(const DisplayMessage &message) {
                 static_cast<unsigned long>(millis()));
 }
 
+// Returns the LCD to the ready screen when a remote or local message expires.
 void updateScreens() {
   if (remoteDisplayActive &&
       static_cast<int32_t>(millis() - remoteDisplayResetAt) >= 0) {
@@ -211,6 +212,7 @@ void normalizeUid(const MFRC522::Uid &rawUid, char *destination,
   destination[output] = '\0';
 }
 
+// Debounced Confirm button: one event per press-and-release cycle.
 bool readConfirmPress() {
   static bool rawState = HIGH;
   static bool stableState = HIGH;
@@ -233,6 +235,8 @@ bool readConfirmPress() {
   return false;
 }
 
+// Debounced IR input (a push button stands in for the IR sensor, see
+// docs/decisions/connectivity-spike.md). Reports both edges.
 bool readIrChange(int &value) {
   static bool rawState = HIGH;
   static bool stableState = HIGH;
@@ -275,6 +279,8 @@ void publishConfirm() {
       static_cast<unsigned long>(inputMs));
 }
 
+// Reads a tag, normalises the UID and publishes it. The middleware decides
+// what the scan means; the device only shows the answer.
 void readRfid() {
   if (!rfid.PICC_IsNewCardPresent() || !rfid.PICC_ReadCardSerial()) return;
   char uid[MAX_UID_LENGTH + 1];

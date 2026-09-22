@@ -1,9 +1,14 @@
+// MqttLink: the device's network layer. It owns Wi-Fi, the clock (TLS needs a
+// correct time), the TLS MQTT session to HiveMQ Cloud, and the JSON contract of
+// docs/mqtt-topics.md. main.cpp calls begin()/loop() and the publish helpers,
+// and receives commands and display messages through the two callbacks.
 #pragma once
 
 #include <Arduino.h>
 #include <PubSubClient.h>
 #include <WiFiClientSecure.h>
 
+// One rendered screen from the middleware (topic `display`).
 struct DisplayMessage {
   char type[20];
   char line1[17];

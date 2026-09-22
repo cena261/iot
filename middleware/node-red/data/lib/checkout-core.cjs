@@ -88,6 +88,8 @@ function display(type, line1, line2, led, beep, extra) {
   };
 }
 
+// R1 + R2: a scan either adds an item, is ignored as a duplicate (same UID
+// within 2 s on the device clock) or is rejected as an unknown tag.
 function applyScan(cart, uid, products, eventMs) {
   const next = copyCart(cart);
   const last = next.lastScan[uid];
@@ -132,6 +134,8 @@ function applyScan(cart, uid, products, eventMs) {
   };
 }
 
+// R3: checkout validation. An empty cart is refused; otherwise the order is
+// returned and the cart reset.
 function applyCheckout(cart, orderId, nowIso) {
   const current = copyCart(cart);
   const { items, totalQty, total } = cartTotals(current);
@@ -220,6 +224,7 @@ function reject(reason, deviceId, leaf) {
   return { ok: false, deviceId, leaf, reason };
 }
 
+// Every message from the broker passes through here before any rule runs.
 function validateEvent(topic, payload) {
   const parts = String(topic).split('/');
   if (parts.length !== 3 || parts[0] !== 'smartcheckout') return reject('bad-topic');
