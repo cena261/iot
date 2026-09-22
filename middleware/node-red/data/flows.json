@@ -71,8 +71,8 @@
         "type": "function",
         "z": "tab_ingest",
         "name": "validate + route",
-        "func": "// Parse and validate one event, then route it.\n// Outputs: 1 scan, 2 checkout request, 3 clear request, 4 log.\nconst core = global.get('checkoutCore');\n// A retained event would be replayed on every reconnect, so it is never processed.\nif (msg.retain) {\n    return [null, null, null, { deviceId: 'unknown', event: 'REJECTED', fields: { topic: msg.topic, reason: 'retained' } }];\n}\nlet payload = null;\ntry {\n    payload = JSON.parse(msg.payload);\n} catch (err) {\n    payload = null;\n}\nconst check = core.validateEvent(msg.topic, payload);\nif (!check.ok) {\n    return [null, null, null, { deviceId: check.deviceId || 'unknown', event: 'REJECTED', fields: { topic: msg.topic, reason: check.reason } }];\n}\nconst event = { deviceId: check.deviceId, leaf: check.leaf, payload };\nif (check.leaf === 'rfid') return [event, null, null, null];\nif (check.leaf === 'sensor' && payload.type === 'button' && payload.value === 'confirm') return [null, event, null, null];\nif (check.leaf === 'request' && payload.action === 'checkout') return [null, event, null, null];\nif (check.leaf === 'request' && payload.action === 'clear') return [null, null, event, null];\n// Other sensor events (IR) are only logged for now.\nreturn [null, null, null, { deviceId: check.deviceId, event: 'SENSOR', fields: { type: payload.type, value: payload.value, ms: payload.ms } }];\n",
-        "outputs": 4,
+        "func": "// Parse and validate one event, then route it.\n// Outputs: 1 scan, 2 checkout request, 3 clear request, 4 log, 5 IR detected (tag timer).\nconst core = global.get('checkoutCore');\n// A retained event would be replayed on every reconnect, so it is never processed.\nif (msg.retain) {\n    return [null, null, null, { deviceId: 'unknown', event: 'REJECTED', fields: { topic: msg.topic, reason: 'retained' } }, null];\n}\nlet payload = null;\ntry {\n    payload = JSON.parse(msg.payload);\n} catch (err) {\n    payload = null;\n}\nconst check = core.validateEvent(msg.topic, payload);\nif (!check.ok) {\n    return [null, null, null, { deviceId: check.deviceId || 'unknown', event: 'REJECTED', fields: { topic: msg.topic, reason: check.reason } }, null];\n}\nconst event = { deviceId: check.deviceId, leaf: check.leaf, payload };\nif (check.leaf === 'rfid') return [event, null, null, null, null];\nif (check.leaf === 'sensor' && payload.type === 'button' && payload.value === 'confirm') return [null, event, null, null, null];\nif (check.leaf === 'request' && payload.action === 'checkout') return [null, event, null, null, null];\nif (check.leaf === 'request' && payload.action === 'clear') return [null, null, event, null, null];\n// IR events are logged; IR = 1 (item in the scan zone) also starts the tag timer (R4).\nconst irLog = { deviceId: check.deviceId, event: 'SENSOR', fields: { type: payload.type, value: payload.value, ms: payload.ms } };\nconst irStart = payload.type === 'ir' && payload.value === 1 ? event : null;\nreturn [null, null, null, irLog, irStart];\n",
+        "outputs": 5,
         "timeout": 0,
         "noerr": 0,
         "initialize": "",
@@ -92,9 +92,25 @@
             ],
             [
                 "lo_log_ingest"
+            ],
+            [
+                "lo_ir"
             ]
         ],
         "info": ""
+    },
+    {
+        "id": "lo_ir",
+        "type": "link out",
+        "z": "tab_ingest",
+        "name": "ir-detected",
+        "mode": "link",
+        "links": [
+            "li_ir"
+        ],
+        "x": 665,
+        "y": 230,
+        "wires": []
     },
     {
         "id": "in_rfid",
@@ -236,9 +252,9 @@
         "id": "fn_device_status",
         "type": "function",
         "z": "tab_ingest",
-        "name": "device online/offline",
-        "func": "// Track device online/offline from the retained status topic and its LWT.\nlet payload;\ntry {\n    payload = JSON.parse(msg.payload);\n} catch (err) {\n    return null;\n}\nconst deviceId = msg.topic.split('/')[1];\nif (!payload || typeof payload.online !== 'boolean') return null;\nconst online = global.get('deviceOnline', 'memory') || {};\nconst changed = online[deviceId] !== payload.online;\nonline[deviceId] = payload.online;\nglobal.set('deviceOnline', online, 'memory');\n\n// The duplicate rule compares device millis(); after a reboot (uptime went\n// down, or the device is new to this Node-RED run) old timestamps are invalid.\nlet rebooted = false;\nif (payload.online && !msg.retain && Number.isInteger(payload.uptimeS)) {\n    const uptimes = global.get('deviceUptime', 'memory') || {};\n    rebooted = uptimes[deviceId] === undefined || payload.uptimeS < uptimes[deviceId];\n    uptimes[deviceId] = payload.uptimeS;\n    global.set('deviceUptime', uptimes, 'memory');\n    const carts = global.get('carts') || {};\n    if (rebooted && carts[deviceId]) {\n        carts[deviceId].lastScan = {};\n        global.set('carts', carts);\n    }\n}\nif (!changed && !rebooted) return null;\nreturn {\n    deviceId,\n    event: changed ? (payload.online ? 'DEVICE_ONLINE' : 'DEVICE_OFFLINE') : 'DEVICE_REBOOTED',\n    fields: { retained: msg.retain === true, scanTimestampsReset: rebooted },\n};\n",
-        "outputs": 1,
+        "name": "device online/offline (R5)",
+        "func": "// R5: device online/offline from the status topic and its LWT.\n// Outputs: 1 MQTT alert, 2 log.\nconst core = global.get('checkoutCore');\nlet payload;\ntry {\n    payload = JSON.parse(msg.payload);\n} catch (err) {\n    return null;\n}\nconst deviceId = msg.topic.split('/')[1];\nif (!core.isValidDeviceId(deviceId) || !payload || typeof payload.online !== 'boolean') return null;\nconst online = global.get('deviceOnline', 'memory') || {};\n// Retained messages (replayed when Node-RED reconnects) only update state.\nconst event = core.deviceStatusEvent(online[deviceId], payload, msg.retain === true);\nonline[deviceId] = payload.online;\nglobal.set('deviceOnline', online, 'memory');\n\n// The duplicate rule compares device millis(); after a reboot (uptime went\n// down, or the device is new to this Node-RED run) old timestamps are invalid.\nlet rebooted = false;\nif (payload.online && !msg.retain && Number.isInteger(payload.uptimeS)) {\n    const uptimes = global.get('deviceUptime', 'memory') || {};\n    rebooted = uptimes[deviceId] === undefined || payload.uptimeS < uptimes[deviceId];\n    uptimes[deviceId] = payload.uptimeS;\n    global.set('deviceUptime', uptimes, 'memory');\n    const carts = global.get('carts') || {};\n    if (rebooted && carts[deviceId]) {\n        carts[deviceId].lastScan = {};\n        global.set('carts', carts);\n    }\n}\nif (!event && !rebooted) return null;\nconst alert = event === 'DEVICE_OFFLINE'\n    ? {\n        topic: 'smartcheckout/' + deviceId + '/alert',\n        payload: { deviceId, code: 'DEVICE_OFFLINE', severity: 'warning', message: 'Device went offline', ts: new Date().toISOString() },\n        qos: 1,\n        retain: false,\n    }\n    : null;\nreturn [alert, { deviceId, event: event || 'DEVICE_REBOOTED', fields: { scanTimestampsReset: rebooted } }];\n",
+        "outputs": 2,
         "timeout": 0,
         "noerr": 0,
         "initialize": "",
@@ -248,10 +264,31 @@
         "y": 260,
         "wires": [
             [
+                "out_ingest_alert"
+            ],
+            [
                 "lo_log_status"
             ]
         ],
         "info": ""
+    },
+    {
+        "id": "out_ingest_alert",
+        "type": "mqtt out",
+        "z": "tab_ingest",
+        "name": "alert",
+        "topic": "",
+        "qos": "",
+        "retain": "",
+        "respTopic": "",
+        "contentType": "",
+        "userProps": "",
+        "correl": "",
+        "expiry": "",
+        "broker": "cfg_hivemq",
+        "x": 680,
+        "y": 300,
+        "wires": []
     },
     {
         "id": "lo_log_status",
@@ -360,7 +397,8 @@
         "y": 160,
         "wires": [
             [
-                "fn_scan"
+                "fn_scan",
+                "fn_tag_cancel"
             ]
         ]
     },
@@ -401,7 +439,8 @@
         "y": 220,
         "wires": [
             [
-                "fn_checkout"
+                "fn_checkout",
+                "fn_tag_cancel"
             ]
         ]
     },
@@ -442,7 +481,8 @@
         "y": 280,
         "wires": [
             [
-                "fn_clear"
+                "fn_clear",
+                "fn_tag_cancel"
             ]
         ]
     },
@@ -628,6 +668,165 @@
         "wires": [
             []
         ]
+    },
+    {
+        "id": "li_ir",
+        "type": "link in",
+        "z": "tab_logic",
+        "name": "ir-detected",
+        "links": [
+            "lo_ir"
+        ],
+        "x": 120,
+        "y": 460,
+        "wires": [
+            [
+                "fn_tag_arm"
+            ]
+        ]
+    },
+    {
+        "id": "fn_tag_arm",
+        "type": "function",
+        "z": "tab_logic",
+        "name": "per-device timer",
+        "func": "// R4: one timer per device (msg.topic = deviceId); a second IR=1 while it runs is ignored.\n// If the device already read a tag just before the item broke the beam, there is\n// nothing to wait for.\nconst core = global.get('checkoutCore');\nconst carts = global.get('carts') || {};\nif (core.tagReadRecently(carts[msg.deviceId], msg.payload.ms)) return null;\nmsg.topic = msg.deviceId;\nreturn msg;\n",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 300,
+        "y": 460,
+        "wires": [
+            [
+                "trig_tag"
+            ]
+        ],
+        "info": ""
+    },
+    {
+        "id": "fn_tag_cancel",
+        "type": "function",
+        "z": "tab_logic",
+        "name": "cancel tag timer",
+        "func": "// R4: a validated tag read, a checkout, a cleared or abandoned cart cancels\n// this device's timer.\nreturn { topic: msg.deviceId, reset: true };\n",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 330,
+        "y": 500,
+        "wires": [
+            [
+                "trig_tag"
+            ]
+        ],
+        "info": ""
+    },
+    {
+        "id": "trig_tag",
+        "type": "trigger",
+        "z": "tab_logic",
+        "name": "tag window 5 s + 5 s network margin (R4)",
+        "op1": "",
+        "op2": "",
+        "op1type": "nul",
+        "op2type": "pay",
+        "duration": "10",
+        "extend": false,
+        "overrideDelay": false,
+        "units": "s",
+        "reset": "",
+        "bytopic": "topic",
+        "topic": "topic",
+        "outputs": 1,
+        "x": 520,
+        "y": 480,
+        "wires": [
+            [
+                "fn_tag_timeout"
+            ]
+        ]
+    },
+    {
+        "id": "fn_tag_timeout",
+        "type": "function",
+        "z": "tab_logic",
+        "name": "tag timeout (R4)",
+        "func": "// R4: IR saw an item but no tag read arrived in time. The rule is 5 s; the\n// timer waits 10 s of Node-RED time because the tag message can arrive several\n// seconds late (measured 5.2 s from the Wokwi simulator). Outputs: 1 MQTT, 2 log.\nconst core = global.get('checkoutCore');\nconst deviceId = msg.deviceId;\nconst base = 'smartcheckout/' + deviceId + '/';\nconst alert = { deviceId, code: 'TAG_TIMEOUT', severity: 'warning', message: 'Item detected but no tag was read', ts: new Date().toISOString() };\nreturn [\n    [\n        { topic: base + 'display', payload: core.tagTimeoutDisplay(), qos: 1, retain: false },\n        { topic: base + 'alert', payload: alert, qos: 1, retain: false },\n    ],\n    { deviceId, event: 'TAG_TIMEOUT', fields: { irMs: msg.payload.ms } },\n];\n",
+        "outputs": 2,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 730,
+        "y": 480,
+        "wires": [
+            [
+                "out_mqtt"
+            ],
+            [
+                "lo_log_logic"
+            ]
+        ],
+        "info": ""
+    },
+    {
+        "id": "inj_abandon",
+        "type": "inject",
+        "z": "tab_logic",
+        "name": "every 10 s (R6)",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "10",
+        "crontab": "",
+        "once": false,
+        "onceDelay": "",
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 150,
+        "y": 560,
+        "wires": [
+            [
+                "fn_abandon"
+            ]
+        ]
+    },
+    {
+        "id": "fn_abandon",
+        "type": "function",
+        "z": "tab_logic",
+        "name": "abandoned carts (R6)",
+        "func": "// R6 scheduler: carts left SCANNING without activity for CART_IDLE_TIMEOUT_S\n// (default 300 s, at least 10 s) are cleared. Outputs: 1 MQTT, 2 log, 3 cancel tag timer.\nconst core = global.get('checkoutCore');\nconst idleS = Math.max(10, Number(env.get('CART_IDLE_TIMEOUT_S')) || 300);\nconst carts = global.get('carts') || {};\nconst ids = core.findAbandoned(carts, Date.now(), idleS * 1000);\nif (ids.length === 0) return null;\nconst now = new Date().toISOString();\nconst out = [];\nconst logs = [];\nfor (const deviceId of ids) {\n    const result = core.clearCart(carts[deviceId]);\n    result.cart.updatedAt = now;\n    carts[deviceId] = result.cart;\n    const base = 'smartcheckout/' + deviceId + '/';\n    out.push({ topic: base + 'display', payload: result.display, qos: 1, retain: false });\n    out.push({ topic: base + 'cart', payload: core.cartView(deviceId, result.cart, now), qos: 1, retain: true });\n    out.push({\n        topic: base + 'alert',\n        payload: { deviceId, code: 'CART_ABANDONED', severity: 'info', message: 'Cart cleared after ' + idleS + ' s without activity', ts: now },\n        qos: 1,\n        retain: false,\n    });\n    logs.push({ deviceId, event: 'CART_ABANDONED', fields: { idleS } });\n}\nglobal.set('carts', carts);\nreturn [out, logs, ids.map((deviceId) => ({ deviceId }))];\n",
+        "outputs": 3,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 380,
+        "y": 560,
+        "wires": [
+            [
+                "out_mqtt"
+            ],
+            [
+                "lo_log_logic"
+            ],
+            [
+                "fn_tag_cancel"
+            ]
+        ],
+        "info": ""
     },
     {
         "id": "tab_dashboard",

@@ -23,5 +23,7 @@ services:
       DASHBOARD_USER: ${DASHBOARD_USER:?DASHBOARD_USER missing in .env}
       DASHBOARD_HASH: ${DASHBOARD_HASH:?DASHBOARD_HASH missing in .env}
       DEVICE_ID: ${DEVICE_ID:-checkout01}
+      # Abandoned-cart rule (R6): idle seconds before a SCANNING cart is cleared.
+      CART_IDLE_TIMEOUT_S: ${CART_IDLE_TIMEOUT_S:-300}
       TZ: Asia/Ho_Chi_Minh
     restart: "no"

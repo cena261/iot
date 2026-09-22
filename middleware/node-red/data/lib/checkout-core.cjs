@@ -14,11 +14,13 @@ const HOLD_MS = {
   EMPTY_CART: 3000,
   CHECKOUT_OK: 3000,
   CART_CLEARED: 1500,
+  TAG_TIMEOUT: 3000,
 };
 const UID_PATTERN = /^[0-9A-F]{8,14}$/;
 const DEVICE_ID_PATTERN = /^[A-Za-z0-9_-]{1,32}$/;
 // Device ids become object keys in Node-RED context, so prototype names are refused.
 const RESERVED_DEVICE_IDS = ['sys', '__proto__', 'constructor', 'prototype'];
+const TAG_WINDOW_MS = 5000;
 const SENSOR_TYPES = ['ir', 'button'];
 const REQUEST_ACTIONS = ['clear', 'checkout'];
 
@@ -156,6 +158,39 @@ function clearCart() {
   };
 }
 
+// R4: IR saw an item but no tag was read in time.
+function isValidDeviceId(deviceId) {
+  return typeof deviceId === 'string' && DEVICE_ID_PATTERN.test(deviceId) && !RESERVED_DEVICE_IDS.includes(deviceId);
+}
+
+// R4: true when the device accepted a tag within 5 s before this IR edge
+// (device clock), i.e. the item was already scanned before it broke the beam.
+function tagReadRecently(cart, irMs) {
+  if (!cart || !Number.isInteger(irMs)) return false;
+  return Object.values(cart.lastScan || {}).some((scanMs) => irMs - scanMs >= 0 && irMs - scanMs < TAG_WINDOW_MS);
+}
+
+function tagTimeoutDisplay() {
+  return display('TAG_TIMEOUT', 'TAG NOT FOUND', 'SCAN AGAIN', 'red', 'error');
+}
+
+// R6: device ids whose cart is SCANNING with no activity for timeoutMs.
+function findAbandoned(carts, nowMs, timeoutMs) {
+  return Object.entries(carts || {})
+    .filter(([, cart]) => cart && cart.state === 'SCANNING' && cart.updatedAt)
+    .filter(([, cart]) => nowMs - Date.parse(cart.updatedAt) >= timeoutMs)
+    .map(([deviceId]) => deviceId);
+}
+
+// R5: alert-worthy change of a device status. Retained messages (replayed when
+// Node-RED reconnects) only update state; a first-ever online is not a recovery.
+function deviceStatusEvent(prevOnline, status, retained) {
+  if (retained) return null;
+  if (status.online === false && prevOnline !== false) return 'DEVICE_OFFLINE';
+  if (status.online === true && prevOnline === false) return 'DEVICE_ONLINE';
+  return null;
+}
+
 function cartView(deviceId, cart, nowIso) {
   const current = cart || emptyCart();
   const { items, totalQty, total } = cartTotals(current);
@@ -178,7 +213,7 @@ function validateEvent(topic, payload) {
   const parts = String(topic).split('/');
   if (parts.length !== 3 || parts[0] !== 'smartcheckout') return reject('bad-topic');
   const [, deviceId, leaf] = parts;
-  if (RESERVED_DEVICE_IDS.includes(deviceId) || !DEVICE_ID_PATTERN.test(deviceId)) return reject('bad-device', deviceId, leaf);
+  if (!isValidDeviceId(deviceId)) return reject('bad-device', deviceId, leaf);
   if (payload === null || typeof payload !== 'object' || Array.isArray(payload) || Object.keys(payload).length === 0) {
     return reject('empty-payload', deviceId, leaf);
   }
@@ -254,6 +289,11 @@ module.exports = {
   applyCheckout,
   clearCart,
   cartView,
+  isValidDeviceId,
+  tagReadRecently,
+  tagTimeoutDisplay,
+  findAbandoned,
+  deviceStatusEvent,
   nextOrderId,
   formatVnd,
   lcdTotal,
