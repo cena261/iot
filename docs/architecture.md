@@ -132,8 +132,8 @@ flowchart LR
 | Chống quét trùng đo bằng đồng hồ thiết bị (`ms`) | Độ trễ mạng không làm sai kết quả | `docs/test-cases.md` phần ghi chú |
 | IR timeout đo bằng đồng hồ Node-RED, chờ 10 s | Timeout phải tự bắn khi không có tin nào tới; cộng 5 s dự phòng vì đo được tin quét tới muộn 5,2 s trong Wokwi | `docs/weekly/week-07.md` |
 | MQTT bắt buộc TLS, 3 credential theo vai trò | Gói HiveMQ miễn phí không phân quyền theo topic; tách credential để đổi độc lập và biết ai publish | `docs/setup-guide.md` mục 3 |
-| Chỉ `cart` là retained | Mở dashboard là thấy giỏ hiện tại; `display`/`alert` retained sẽ bị phát lại sai lúc | `docs/mqtt-topics.md` |
-| Hai lớp bảo vệ trên thiết bị (E1, E2) | Khách phải biết ngay khi hệ thống không phản hồi, kể cả khi middleware chết | `docs/test-cases.md` TC09 |
+| Trong các tin Node-RED gửi xuống chỉ `cart` là retained | Mở dashboard là thấy giỏ hiện tại; `display`/`alert` retained sẽ bị phát lại sai lúc. Ngoài ra thiết bị giữ `status` retained (kèm LWT) và Node-RED giữ `sys/middleware/status` retained | `docs/mqtt-topics.md` |
+| Hai lớp bảo vệ trên thiết bị (E1, E2) | Khách phải biết ngay khi hệ thống không phản hồi, kể cả khi middleware chết | E1: `docs/test-cases.md` TC09; E2: `docs/node-red-flow.md` và `rejectOffline()` trong `firmware/src/main.cpp` |
 | Cảm biến IR mô phỏng bằng nút nhấn | Wokwi không kích hoạt được PIR từ scenario | `docs/decisions/connectivity-spike.md` |
 
 ## 7. Tài liệu liên quan

@@ -63,7 +63,8 @@ publish `{"online":true,"instance":"<NODE_RED_INSTANCE>","host":"<hostname>"}`
   Rule chống quét trùng (R2) so `ms` của thiết bị nên độ trễ mạng không làm sai
   kết quả; thiết bị khởi động lại thì Node-RED xóa mốc cũ (`scanClockRestarted`).
 - Alert code: `UNKNOWN_UID`, `DUPLICATE_SCAN`, `EMPTY_CART`, `TAG_TIMEOUT`,
-  `DEVICE_OFFLINE`, `CART_ABANDONED`. `DEVICE_ONLINE` chỉ ghi log.
+  `DEVICE_OFFLINE`, `CART_ABANDONED`. `DEVICE_ONLINE` và `DEVICE_REBOOTED` chỉ ghi log,
+  không gửi `alert`.
 
 Ngoài thời điểm thử kết nối TLS, `loop()` không block. Một lần thử kết nối có
 thể block tối đa khoảng 20 s (TCP 5 s + bắt tay TLS 10 s + chờ CONNACK 5 s, đặt

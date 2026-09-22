@@ -84,6 +84,7 @@ WOKWI_MINUTES_LEFT=17
 | 2026-09-22 | hiện tại | `tests/w08-e2e.test.yaml` (`scripts/e2e.sh`, tag `w08`, lần 2) | khoảng 95 s | đạt |
 | 2026-09-22 | hiện tại | `tests/w06-remote.test.yaml` (Phase 7, người dùng bấm Thanh toán, Thử còi, Xóa giỏ trên dashboard) | khoảng 110 s | đạt |
 | 2026-09-22 | hiện tại | `tests/w08-e2e.test.yaml` (`scripts/e2e.sh`, tag `tmp-20260922-125658`, lần 1) | khoảng 100 s | đạt |
-| 2026-09-22 | hiện tại | `tests/w08-e2e.test.yaml` (`scripts/e2e.sh`, tag `w09`, lần 1) | khoảng 101 s | đạt |
+| 2026-09-22 | hiện tại | (nhóm đối chiếu dashboard Wokwi) | — | dòng cũ ghi 12 phút là ước tính thấp; số thật còn **19** phút, đặt lại trước khi chạy tag `w09` |
+| 2026-09-22 | hiện tại | `tests/w08-e2e.test.yaml` (`scripts/e2e.sh`, tag `w09`, lần 1) | khoảng 101 s | đạt (19 − 2 = 17 phút còn lại) |
 
 Số phút còn lại hiện tại: xem dòng `WOKWI_MINUTES_LEFT=` ở trên (runner tự cập nhật; các lần chạy thủ công được trừ bằng tay).

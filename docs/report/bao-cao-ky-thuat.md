@@ -38,7 +38,7 @@ ESP32 là "thin edge": chỉ đọc input, publish sự kiện, nhận lệnh v�
 
 ### 3.3 Giao thức MQTT
 
-Topic dạng `smartcheckout/{deviceId}/{leaf}`: `rfid`, `sensor`, `status` (uplink); `display`, `command` (downlink); `cart`, `checkout`, `alert`, `request` (ứng dụng). Topic hệ thống `smartcheckout/sys/middleware/status` báo Node-RED nào đang chạy. Chỉ `cart` và `status` là retained. Hợp đồng đầy đủ kèm payload mẫu: `docs/mqtt-topics.md`.
+Topic dạng `smartcheckout/{deviceId}/{leaf}`: `rfid`, `sensor`, `status` (uplink); `display`, `command` (downlink); `cart`, `checkout`, `alert`, `request` (ứng dụng). Topic hệ thống `smartcheckout/sys/middleware/status` báo Node-RED nào đang chạy. Retained gồm `cart`, `status` của thiết bị và `sys/middleware/status`. Hợp đồng đầy đủ kèm payload mẫu: `docs/mqtt-topics.md`.
 
 ## 4. Thuật toán và automation
 
@@ -91,8 +91,8 @@ Số liệu đầy đủ theo từng lần chạy: `docs/e2e-results.md`.
 ## 7. Hướng cải tiến
 
 - Chuyển timer IR xuống ESP32 để đúng 5 giây và không phụ thuộc độ trễ mạng.
-- Lưu lịch sử đơn hàng bền vững và thống kê doanh thu (đang làm ở nhánh `main`, tuần 10).
-- Gửi hóa đơn qua Telegram sau khi thanh toán (nhánh `main`).
+- Lưu lịch sử đơn hàng bền vững và thống kê doanh thu — phần mở rộng ngoài phạm vi workbook, chỉ nằm trên nhánh `main`.
+- Gửi hóa đơn qua Telegram sau khi thanh toán — cũng chỉ trên nhánh `main`.
 - Dựng phần cứng thật để lấy điểm cộng, giữ nguyên phần middleware và dashboard.
 - Bổ sung phân quyền theo topic nếu nâng gói HiveMQ, và xoay vòng mật khẩu định kỳ.
 

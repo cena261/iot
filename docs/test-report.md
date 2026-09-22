@@ -18,12 +18,12 @@ Kiểm thử trên mô phỏng Wokwi (tốn phút CI, chạy riêng):
 |---|---|---|
 | E2E hai chiều, tuần 9 | `./scripts/e2e.sh --tag w09 --runs 1` | `E2E_OK\|tag=w09\|runs=1` |
 | E2E hai chiều, tuần 8 (2 lần liên tiếp) | `./scripts/e2e.sh --tag w08 --runs 2` | `E2E_OK\|tag=w08\|runs=2` |
-| Thiết bị ↔ Node-RED (tuần 5) | `tests/w05-middleware.test.yaml` | `TEST_FIRMWARE_OK` |
-| Điều khiển từ dashboard (tuần 6, 8) | `tests/w06-remote.test.yaml` | `TEST_FIRMWARE_OK` |
-| IR hết giờ / không báo sai (tuần 7) | `tests/w07-tag-timeout.test.yaml`, `tests/w07-tag-cancel.test.yaml` | `TEST_FIRMWARE_OK` |
-| Middleware tắt (tuần 7) | `tests/w07-no-response.test.yaml` | `TEST_FIRMWARE_OK` |
+| Thiết bị ↔ Node-RED (tuần 5) | `firmware/tests/w05-middleware.test.yaml` | `TEST_FIRMWARE_OK` |
+| Điều khiển từ dashboard (tuần 6, 8) | `firmware/tests/w06-remote.test.yaml` | `TEST_FIRMWARE_OK` |
+| IR hết giờ / không báo sai (tuần 7) | `firmware/tests/w07-tag-timeout.test.yaml`, `firmware/tests/w07-tag-cancel.test.yaml` | `TEST_FIRMWARE_OK` |
+| Middleware tắt (tuần 7) | `firmware/tests/w07-no-response.test.yaml` | `TEST_FIRMWARE_OK` |
 
-Độ trễ đo trong các lần chạy E2E: xem `docs/e2e-results.md` (không chép lại số ở đây để tránh lệch). Lần chạy tuần 9: `LATENCY_A` p50 281 ms / max 423 ms, `LATENCY_B` p50 235 ms / max 239 ms, 0 lần mất kết nối — ngưỡng cho phép là 4000 ms.
+Độ trễ và số lần mất kết nối của từng lần chạy E2E (kể cả lần chạy tuần 9): xem `docs/e2e-results.md`. Số không được chép lại ở đây để tránh lệch. Ngưỡng cho phép là 4000 ms.
 
 ## 2. Kết quả TC01–TC11
 

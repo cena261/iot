@@ -20,13 +20,14 @@ Mạch mô phỏng trên Wokwi, định nghĩa trong `firmware/diagram.json`. �
 | | | VCC | `VIN` (5 V) | LCD1602 chạy 5 V; chân I2C của ESP32 chịu được mức này trong mô phỏng |
 | | | GND | `GND.1` | |
 | Nút Confirm | `confirmButton` | chân 1 | `D32` | Active-low, dùng pull-up nội, debounce 50 ms |
-| | | chân 2 | GND (qua đường GND chung) | |
+| | | chân 2 | đường GND chung (xem dòng cuối bảng) | |
 | Nút IR (thay cảm biến vật cản) | `irSensor` | chân 1 | `D33` | Active-low, pull-up nội |
 | | | chân 2 | `GND.1` | |
 | LED xanh | `ledGreen` | anode | `D25` | Nối tiếp điện trở 220 Ω (`resGreen`) |
 | LED đỏ | `ledRed` | anode | `D26` | Nối tiếp điện trở 220 Ω (`resRed`) |
 | Buzzer | `buzzer1` | chân 1 | `D27` | Kênh LEDC 0, phát bằng PWM |
-| | | chân 2 | GND chung | |
+| | | chân 2 | đường GND chung (xem dòng cuối bảng) | |
+| Đường GND chung | — | `confirmButton:2` → `resGreen:2` → `resRed:2` → `buzzer1:2` | `GND.1` | Nối tiếp thành một net; LED nối qua điện trở nên `ledGreen:C`→`resGreen:1`, `ledRed:C`→`resRed:1` |
 
 Chân UART0 (`TX0`/`RX0`) nối tới Serial Monitor của Wokwi, 115200 baud. Log serial là minh chứng cho mọi scenario (ví dụ `evidence/w09-run1-serial.log`).
 

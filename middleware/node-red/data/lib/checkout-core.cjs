@@ -162,7 +162,6 @@ function clearCart() {
   };
 }
 
-// R4: IR saw an item but no tag was read in time.
 function isValidDeviceId(deviceId) {
   return typeof deviceId === 'string' && DEVICE_ID_PATTERN.test(deviceId) && !RESERVED_DEVICE_IDS.includes(deviceId);
 }

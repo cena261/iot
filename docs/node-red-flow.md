@@ -87,13 +87,13 @@ Bốn tab thật trong Node-RED editor (<http://127.0.0.1:1880>), chụp ở tu�
 
 | Rule | Điều kiện | Kết quả | Hiển thị trên LCD |
 |---|---|---|---|
-| Unknown RFID | UID không có trong Product DB | Không thêm vào giỏ, tổng không đổi; `alert` `UNKNOWN_UID` (warning) | `UNKNOWN ITEM` / tổng hiện tại, LED đỏ, beep lỗi, 3 s |
-| Chống quét trùng | Cùng UID trên cùng thiết bị, cách lần được chấp nhận trước **< 2000 ms theo đồng hồ thiết bị** (`payload.ms`) | Bỏ qua; `alert` `DUPLICATE_SCAN` (info). Lượt bị chặn **không** làm mới mốc thời gian | `DUPLICATE` / tổng hiện tại, LED đỏ, 3 s |
-| Checkout validation | Nút Confirm hoặc `request checkout` | Giỏ rỗng → `alert` `EMPTY_CART`; có hàng → mã đơn `ORD-YYYYMMDD-NNNN`, tin `checkout`, reset giỏ và mốc chống trùng | `EMPTY CART` hoặc `CHECKOUT OK` / `TOTAL …`, 3 s |
+| R1 – Unknown RFID | UID không có trong Product DB | Không thêm vào giỏ, tổng không đổi; `alert` `UNKNOWN_UID` (warning) | `UNKNOWN ITEM` / tổng hiện tại, LED đỏ, beep lỗi, 3 s |
+| R2 – Chống quét trùng | Cùng UID trên cùng thiết bị, cách lần được chấp nhận trước **< 2000 ms theo đồng hồ thiết bị** (`payload.ms`) | Bỏ qua; `alert` `DUPLICATE_SCAN` (info). Lượt bị chặn **không** làm mới mốc thời gian | `DUPLICATE` / tổng hiện tại, LED đỏ, 3 s |
+| R3 – Checkout validation | Nút Confirm hoặc `request checkout` | Giỏ rỗng → `alert` `EMPTY_CART`; có hàng → mã đơn `ORD-YYYYMMDD-NNNN`, tin `checkout`, reset giỏ và mốc chống trùng | `EMPTY CART` hoặc `CHECKOUT OK` / `TOTAL …`, 3 s |
 | R4 – Tag timeout (tuần 7) | IR báo có hàng (`sensor ir=1`) mà không có thẻ hợp lệ nào của cùng thiết bị trong **5 s**; timer của Node-RED chờ **10 s** (5 s rule + 5 s dự phòng độ trễ mạng) | `alert` `TAG_TIMEOUT` (warning); quét thẻ kịp thì hủy timer | `TAG NOT FOUND` / `SCAN AGAIN`, LED đỏ, 3 s |
 | R5 – Thiết bị offline (tuần 7) | Tin `status` **live** `online:false` (LWT) | `alert` `DEVICE_OFFLINE`; tin retained (khi Node-RED khởi động lại) chỉ cập nhật trạng thái; online lại sau offline chỉ ghi log `DEVICE_ONLINE` | Dashboard: Thiết bị Offline |
 | R6 – Giỏ bỏ dở (tuần 7) | Bộ lập lịch 10 s/lần: giỏ `SCANNING` không có hoạt động trong `CART_IDLE_TIMEOUT_S` (mặc định 300 s) | Xóa giỏ, `alert` `CART_ABANDONED` (info) | `CART CLEARED`, 1,5 s |
-| Thêm sản phẩm | UID hợp lệ, không trùng | Tăng số lượng, tính lại tổng | Tên sản phẩm / `TOTAL 22,000` giữ 10 s để tổng tiền nằm trên màn hình giữa các lần quét; LED xanh chỉ sáng tối đa 1 s (từ tuần 6) |
+| Thêm sản phẩm (luồng thường, không phải rule) | UID hợp lệ, không trùng | Tăng số lượng, tính lại tổng | Tên sản phẩm / `TOTAL 22,000` giữ 10 s để tổng tiền nằm trên màn hình giữa các lần quét; LED xanh chỉ sáng tối đa 1 s (từ tuần 6) |
 
 Dùng đồng hồ thiết bị (`millis()` lúc quét) thay vì giờ nhận của Node-RED giúp kết quả không đổi khi mạng chậm: hai lần quét cách nhau 300 ms trên thiết bị vẫn là quét trùng, dù đến Node-RED cách nhau 2 s. Nếu thiếu `ms`, Node-RED mới dùng giờ nhận của mình.
 

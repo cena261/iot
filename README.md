@@ -33,7 +33,8 @@ firmware/          PlatformIO + Wokwi: platformio.ini, wokwi.toml, diagram.json,
 middleware/        Node-RED 4.1 (Docker): flows, settings, Product DB, lib/checkout-core.cjs
 tests/             unit test logic giỏ hàng và black-box test MQTT (node:test)
 scripts/           wokwi.sh, test-firmware.sh, test-connected.sh, middleware.sh, load-env.sh, secret-scan.sh, install-hooks.sh
-docs/              tài liệu phạm vi và báo cáo tuần
+docs/              phạm vi, kiến trúc, wiring, MQTT, flow, dashboard, test case,
+                   báo cáo test, kịch bản demo, báo cáo tuần và docs/report/
 evidence/          ảnh, log minh chứng (luôn được commit)
 plans/             kế hoạch triển khai và báo cáo nghiên cứu
 .env.example       mẫu biến môi trường (không bao giờ commit .env)
