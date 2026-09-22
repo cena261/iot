@@ -22,7 +22,8 @@ Mỗi tuần trong kế hoạch 10 tuần của workbook có một nhánh chứa
 | `week-06` | Dashboard 2.0 (giỏ hàng, cảnh báo, hóa đơn mô phỏng, điều khiển từ xa), đủ 4 tầng (M3) |
 | `week-07` | Rule tự động và tình huống bất thường: tag timeout, thiết bị offline, giỏ bỏ dở, thiết bị báo không phản hồi; bảng TC01–TC11 |
 | `week-08` | End-to-end hai chiều (M4): `scripts/e2e.sh` chạy kịch bản chuẩn 30.000 đ + lỗi + xóa giỏ từ xa, đo độ trễ |
-| `week-09` … `week-10` | Mỗi nhánh tạo từ nhánh tuần trước và bổ sung deliverable của tuần |
+| `week-09` | Kiểm thử hệ thống và tài liệu cuối kỳ: báo cáo test, kiến trúc, wiring, MQTT topics chốt, source có chú thích, kịch bản video |
+| `week-10` | Tạo từ nhánh tuần trước và bổ sung deliverable của tuần |
 | `main` | Sản phẩm hoàn chỉnh (nhận `week-10` rồi thêm phần mở rộng cuối kỳ) |
 
 ## Cấu trúc thư mục
@@ -90,5 +91,13 @@ MQTT và downlink bằng:
 - [Báo cáo tuần 7](docs/weekly/week-07.md)
 - [Kết quả end-to-end](docs/e2e-results.md)
 - [Báo cáo tuần 8](docs/weekly/week-08.md)
+- [Kiến trúc hệ thống](docs/architecture.md)
+- [Sơ đồ nối dây](docs/wiring.md)
+- [Báo cáo kiểm thử](docs/test-report.md)
+- [Kịch bản video demo](docs/demo-script.md)
+- [Báo cáo kỹ thuật (bản nháp)](docs/report/bao-cao-ky-thuat.md)
+- [Báo cáo tuần 9](docs/weekly/week-09.md)
+- [Hướng dẫn cài đặt](docs/setup-guide.md)
+- [Đánh giá công cụ](docs/tools-evaluation.md)
 - [Hướng dẫn đề tài 51](Huong_dan_de_tai_51_Smart_Checkout.md)
 - [Kế hoạch triển khai](plans/260921-0822-smart-checkout-final/plan.md)
