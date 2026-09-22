@@ -1,7 +1,7 @@
 ---
 phase: 9
 title: "W10 final deliverables"
-status: pending
+status: skipped
 priority: P1
 effort: "2h"
 dependencies: [8]
@@ -11,6 +11,23 @@ branch: week-10
 # Phase 9: W10 final deliverables
 
 <!-- Updated: Red-team 2026-09-21 - grader credential and grader run instructions, demo checklist without Wokwi CI runs, video row check, agent-hours vs 60h note, tagged e2e -->
+
+## Trạng thái thực tế (2026-09-22)
+
+Nhóm quyết định bỏ phase này và sang thẳng phase 10. Chỉ **Task 9.1** được thực
+hiện: hồi quy cuối (unit 26 / middleware 15 / dashboard 7 / e2e-assert 9 đều
+không lỗi, `./scripts/e2e.sh --tag w10 --runs 2` đạt), minh chứng `evidence/w10-*`
+và số liệu trong `docs/e2e-results.md` đã commit. Cũng trong lần này nhóm đổi
+sang tài khoản Wokwi thứ ba và đặt lại ngân sách phút.
+
+Các task còn lại **không làm**: 9.1b (credential chấm bài), 9.2 (checklist
+deliverable, chuẩn bị hỏi đáp, nhật ký công việc, checklist ngày demo), 9.3
+(báo cáo `.docx` và slide `.pptx`), 9.4 (báo cáo tuần 10 và commit tài liệu).
+
+Hệ quả cần biết: hai mục **bắt buộc** trong sheet "Checklist Deliverables" của
+workbook chưa có file nộp — mục 9 *Báo cáo kỹ thuật* (bản Markdown đã có ở
+`docs/report/bao-cao-ky-thuat.md`, chưa xuất ra `.docx`) và mục 10
+*Slide/Poster tổng kết* (chưa có).
 
 ## Goal
 

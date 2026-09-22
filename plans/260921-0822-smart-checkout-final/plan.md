@@ -51,7 +51,7 @@ Build the complete topic-51 system in `/Users/cena/Documents/IoT_final`. Each wo
 | 6 | [W7 automation rules and abnormal scenarios](./phase-06-week07-automation-rules.md) | week-07 | 3h | Completed |
 | 7 | [W8 end-to-end integration](./phase-07-week08-end-to-end.md) | week-08 | 3h | Completed |
 | 8 | [W9 test report and documentation](./phase-08-week09-test-and-docs.md) | week-09 | 3h | Completed |
-| 9 | [W10 final deliverables](./phase-09-week10-final-deliverables.md) | week-10 | 2h | Pending |
+| 9 | [W10 final deliverables](./phase-09-week10-final-deliverables.md) | week-10 | 2h | Skipped (chỉ chạy Task 9.1) |
 | 10 | [Main final extras](./phase-10-main-final-extras.md) | main | 2h | Pending |
 
 Phases run strictly in order; each depends on the previous one. Phase 2 contains blocking user actions (HiveMQ account and credentials).
