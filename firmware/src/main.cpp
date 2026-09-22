@@ -26,6 +26,10 @@ constexpr uint32_t BUTTON_DEBOUNCE_MS = 50;
 constexpr uint32_t OFFLINE_FEEDBACK_MS = 900;
 // The LCD text may hold for up to 10 s, but the LED only flashes, as in week 3.
 constexpr uint32_t REMOTE_LED_MAX_MS = 1000;
+// E1: no display from the middleware this long after an input means it is down
+// (longer than the 4000 ms end-to-end latency ceiling).
+constexpr uint32_t RESPONSE_TIMEOUT_MS = 6000;
+constexpr uint32_t LOCAL_MESSAGE_HOLD_MS = 3000;
 constexpr size_t MAX_UID_LENGTH = 14;
 
 MFRC522 rfid(RFID_SS_PIN, RFID_RST_PIN);
@@ -40,6 +44,9 @@ uint32_t remoteDisplayResetAt = 0;
 bool localScreenActive = false;
 uint32_t localScreenResetAt = 0;
 uint32_t inputSequence = 0;
+bool responsePending = false;
+uint32_t responseDeadline = 0;
+const char *responseAfter = "";
 
 void printPaddedLine(const char *text, uint8_t row) {
   lcd.setCursor(0, row);
@@ -59,13 +66,13 @@ void showReady() {
   printPaddedLine("SCAN ITEM", 1);
 }
 
-// Shown when an input cannot reach the middleware; returns to READY on its own.
-void showOffline() {
+// Device-side message (offline, no response); returns to READY on its own.
+void showLocalMessage(const char *line1, const char *line2, uint32_t holdMs) {
   remoteDisplayActive = false;  // a local screen replaces any remote hold
   localScreenActive = true;
-  localScreenResetAt = millis() + OFFLINE_FEEDBACK_MS;
-  printPaddedLine("OFFLINE", 0);
-  printPaddedLine("PLEASE WAIT", 1);
+  localScreenResetAt = millis() + holdMs;
+  printPaddedLine(line1, 0);
+  printPaddedLine(line2, 1);
 }
 
 void setFeedback(bool success, uint32_t durationMs) {
@@ -127,6 +134,7 @@ void handleMqttCommand(const char *command) {
 }
 
 void handleMqttDisplay(const DisplayMessage &message) {
+  responsePending = false;  // the middleware answered
   localScreenActive = false;
   printPaddedLine(message.line1, 0);
   printPaddedLine(message.line2, 1);
@@ -157,9 +165,26 @@ void updateScreens() {
   }
 }
 
+// E1: waits for the middleware's display after an rfid or button publish.
+void expectResponse(const char *after) {
+  responsePending = true;
+  responseAfter = after;
+  responseDeadline = millis() + RESPONSE_TIMEOUT_MS;
+}
+
+void updateResponseTimer() {
+  if (!responsePending || static_cast<int32_t>(millis() - responseDeadline) < 0) {
+    return;
+  }
+  responsePending = false;
+  showLocalMessage("NO RESPONSE", "CHECK SERVER", LOCAL_MESSAGE_HOLD_MS);
+  setFeedback(false, OFFLINE_FEEDBACK_MS);
+  Serial.printf("NO_RESPONSE|after=%s|\n", responseAfter);
+}
+
 // Inputs are never queued while offline; the customer retries once linked.
 void rejectOffline(const char *input) {
-  showOffline();
+  showLocalMessage("OFFLINE", "PLEASE WAIT", OFFLINE_FEEDBACK_MS);
   setFeedback(false, OFFLINE_FEEDBACK_MS);
   Serial.printf("%s_REJECTED|reason=offline|\n", input);
 }
@@ -243,6 +268,7 @@ void publishConfirm() {
     return;
   }
   inputSequence = sequence;
+  expectResponse("button");
   Serial.printf(
       "TX|sensor|type=button|value=confirm|seq=%lu|ms=%lu|\n",
       static_cast<unsigned long>(sequence),
@@ -258,6 +284,7 @@ void readRfid() {
   const uint32_t sequence = inputSequence + 1;
   if (mqttLink.publishRfid(uid, sequence, inputMs)) {
     inputSequence = sequence;
+    expectResponse("rfid");
     Serial.printf("TX|rfid|uid=%s|seq=%lu|ms=%lu|\n", uid,
                   static_cast<unsigned long>(sequence),
                   static_cast<unsigned long>(inputMs));
@@ -294,6 +321,7 @@ void loop() {
   mqttLink.loop();
   updateFeedback();
   updateScreens();
+  updateResponseTimer();
   readRfid();
   int irValue = 0;
   if (readIrChange(irValue)) publishIrChange(irValue);
