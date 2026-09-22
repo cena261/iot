@@ -605,7 +605,8 @@
             "lo_log_ingest",
             "lo_log_status",
             "lo_log_logic",
-            "lo_log_dash"
+            "lo_log_dash",
+            "lo_log_extras"
         ],
         "x": 120,
         "y": 100,
@@ -1020,8 +1021,8 @@
         "type": "function",
         "z": "tab_dashboard",
         "name": "dashboard router",
-        "func": "// Feeds the dashboard from MQTT. Only the demo device (env DEVICE_ID) is shown.\n// Outputs: 1 device, 2 firmware, 3 last seen, 4 middleware, 5 cart table, 6 total,\n// 7 cart state, 8 toast, 9 alerts table, 10 receipt, 11 orders table.\nconst core = global.get('checkoutCore');\nconst deviceId = env.get('DEVICE_ID') || 'checkout01';\nconst out = [null, null, null, null, null, null, null, null, null, null, null];\nlet payload;\ntry {\n    payload = JSON.parse(msg.payload);\n} catch (err) {\n    return null;\n}\nif (!payload || typeof payload !== 'object') return null;\nif (msg.topic === 'smartcheckout/sys/middleware/status') {\n    out[3] = { payload: payload.online ? (payload.instance || '?') + ' (online)' : 'offline' };\n    return out;\n}\nconst parts = msg.topic.split('/');\nif (parts.length !== 3 || parts[1] !== deviceId) return null;\nconst leaf = parts[2];\nconst now = core.vnTime(Date.now());\nif (leaf === 'status') {\n    out[0] = { payload: payload.online ? 'Online' : 'Offline' };\n    if (payload.fw) out[1] = { payload: payload.fw };\n    // The offline notice (LWT) comes from the broker, not the device, so it does\n    // not count as \"last seen\"; a retained online status does (last known contact).\n    if (payload.online) out[2] = { payload: now };\n} else if (leaf === 'rfid' || leaf === 'sensor') {\n    out[2] = { payload: now };\n} else if (leaf === 'cart') {\n    out[4] = { payload: core.dashboardRows(payload) };\n    out[5] = { payload: core.formatVnd(payload.total) };\n    out[6] = { payload: payload.state === 'SCANNING' ? 'Đang quét' : 'Chờ khách' };\n} else if (leaf === 'alert') {\n    const alerts = global.get('recentAlerts', 'memory') || {};\n    const list = [{ 'Giờ': now, 'Mã': payload.code, 'Mô tả': payload.message, UID: payload.uid || '' }]\n        .concat(alerts[deviceId] || []).slice(0, 10);\n    alerts[deviceId] = list;\n    global.set('recentAlerts', alerts, 'memory');\n    out[7] = { payload: payload.code + ': ' + payload.message + (payload.uid ? ' (' + payload.uid + ')' : '') };\n    out[8] = { payload: list };\n} else if (leaf === 'checkout') {\n    const orders = global.get('recentOrders', 'memory') || {};\n    const list = [core.orderRow(payload)].concat(orders[deviceId] || []).slice(0, 10);\n    orders[deviceId] = list;\n    global.set('recentOrders', orders, 'memory');\n    out[9] = { payload: core.receiptLines(payload).join('\\n') };\n    out[10] = { payload: list };\n} else {\n    return null;\n}\nreturn out;\n",
-        "outputs": 11,
+        "func": "// Feeds the dashboard from MQTT. Only the demo device (env DEVICE_ID) is shown.\n// Outputs: 1 device, 2 firmware, 3 last seen, 4 middleware, 5 cart table, 6 total,\n// 7 cart state, 8 toast, 9 alerts table, 10 receipt.\n// The orders table is fed from global.orders on the Extras tab, not from here.\nconst core = global.get('checkoutCore');\nconst deviceId = env.get('DEVICE_ID') || 'checkout01';\nconst out = [null, null, null, null, null, null, null, null, null, null];\nlet payload;\ntry {\n    payload = JSON.parse(msg.payload);\n} catch (err) {\n    return null;\n}\nif (!payload || typeof payload !== 'object') return null;\nif (msg.topic === 'smartcheckout/sys/middleware/status') {\n    out[3] = { payload: payload.online ? (payload.instance || '?') + ' (online)' : 'offline' };\n    return out;\n}\nconst parts = msg.topic.split('/');\nif (parts.length !== 3 || parts[1] !== deviceId) return null;\nconst leaf = parts[2];\nconst now = core.vnTime(Date.now());\nif (leaf === 'status') {\n    out[0] = { payload: payload.online ? 'Online' : 'Offline' };\n    if (payload.fw) out[1] = { payload: payload.fw };\n    // The offline notice (LWT) comes from the broker, not the device, so it does\n    // not count as \"last seen\"; a retained online status does (last known contact).\n    if (payload.online) out[2] = { payload: now };\n} else if (leaf === 'rfid' || leaf === 'sensor') {\n    out[2] = { payload: now };\n} else if (leaf === 'cart') {\n    out[4] = { payload: core.dashboardRows(payload) };\n    out[5] = { payload: core.formatVnd(payload.total) };\n    out[6] = { payload: payload.state === 'SCANNING' ? 'Đang quét' : 'Chờ khách' };\n} else if (leaf === 'alert') {\n    const alerts = global.get('recentAlerts', 'memory') || {};\n    const list = [{ 'Giờ': now, 'Mã': payload.code, 'Mô tả': payload.message, UID: payload.uid || '' }]\n        .concat(alerts[deviceId] || []).slice(0, 10);\n    alerts[deviceId] = list;\n    global.set('recentAlerts', alerts, 'memory');\n    out[7] = { payload: payload.code + ': ' + payload.message + (payload.uid ? ' (' + payload.uid + ')' : '') };\n    out[8] = { payload: list };\n} else if (leaf === 'checkout') {\n    out[9] = { payload: core.receiptLines(payload).join('\\n') };\n} else {\n    return null;\n}\nreturn out;\n",
+        "outputs": 10,
         "timeout": 0,
         "noerr": 0,
         "initialize": "",
@@ -1059,9 +1060,6 @@
             ],
             [
                 "tpl_receipt"
-            ],
-            [
-                "tbl_orders"
             ]
         ],
         "info": ""
@@ -1694,6 +1692,288 @@
         ],
         "x": 620,
         "y": 740,
+        "wires": []
+    },
+    {
+        "id": "li_dash_orders",
+        "type": "link in",
+        "z": "tab_dashboard",
+        "name": "orders table",
+        "links": [
+            "lo_extras_orders"
+        ],
+        "x": 140,
+        "y": 440,
+        "wires": [
+            [
+                "tbl_orders"
+            ]
+        ]
+    },
+    {
+        "id": "li_dash_toast",
+        "type": "link in",
+        "z": "tab_dashboard",
+        "name": "toast",
+        "links": [
+            "lo_extras_toast"
+        ],
+        "x": 140,
+        "y": 320,
+        "wires": [
+            [
+                "ui_toast"
+            ]
+        ]
+    },
+    {
+        "id": "tab_extras",
+        "type": "tab",
+        "label": "Extras",
+        "disabled": false,
+        "info": "Main-branch extras: Telegram receipt after each checkout, persistent order history (global.orders) and today's revenue."
+    },
+    {
+        "id": "grp_revenue",
+        "type": "ui-group",
+        "name": "Doanh thu hôm nay",
+        "page": "ui_page",
+        "width": 4,
+        "height": 1,
+        "order": 7,
+        "showTitle": true,
+        "className": "",
+        "visible": "true",
+        "disabled": "false",
+        "groupType": "default"
+    },
+    {
+        "id": "in_extras_checkout",
+        "type": "mqtt in",
+        "z": "tab_extras",
+        "name": "",
+        "topic": "smartcheckout/+/checkout",
+        "qos": "1",
+        "datatype": "utf8",
+        "broker": "cfg_hivemq",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 140,
+        "y": 120,
+        "wires": [
+            [
+                "fn_extras"
+            ]
+        ]
+    },
+    {
+        "id": "fn_extras",
+        "type": "function",
+        "z": "tab_extras",
+        "name": "receipt + order history",
+        "func": "// Runs on every checkout event.\n// Outputs: 1 Telegram request, 2 log, 3 order count today, 4 revenue today,\n// 5 recent orders table.\n// The log output carries deviceId/event/fields; the logging node stamps the time\n// and builds the line, exactly as the scan, checkout and clear nodes do.\n// The bot token is read here and travels only in msg.url, which the next change\n// node deletes right after the HTTP call, so it never reaches a log or a debug node.\nconst core = global.get('checkoutCore');\nlet order;\ntry {\n    order = typeof msg.payload === 'string' ? JSON.parse(msg.payload) : msg.payload;\n} catch (err) {\n    return null;\n}\nif (!order || typeof order !== 'object' || !order.orderId) return null;\n\nconst deviceId = order.deviceId || String(msg.topic || '').split('/')[1] || 'unknown';\nconst nowIso = new Date().toISOString();\n\n// Persistent history (default context store = localfilesystem), newest first.\nconst orders = core.appendOrder(global.get('orders'), order);\nglobal.set('orders', orders);\nconst today = core.revenueToday(orders, nowIso);\n\nconst out = [null, null,\n    { payload: String(today.count) },\n    { payload: core.formatVnd(today.total) },\n    { payload: orders.slice(0, 10).map(core.orderRow) }];\n\nconst token = env.get('TELEGRAM_BOT_TOKEN');\nconst chatId = env.get('TELEGRAM_CHAT_ID');\nif (!token || !chatId) {\n    out[1] = { deviceId: deviceId, event: 'RECEIPT_SKIPPED', fields: { orderId: order.orderId, reason: 'telegram_not_configured' } };\n    return out;\n}\n\nout[0] = {\n    orderId: order.orderId,\n    deviceId: deviceId,\n    url: 'https://api.telegram.org/bot' + token + '/sendMessage',\n    payload: { chat_id: chatId, text: core.formatReceipt(order), parse_mode: 'HTML' },\n};\nreturn out;\n",
+        "outputs": 5,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 380,
+        "y": 200,
+        "wires": [
+            [
+                "http_telegram"
+            ],
+            [
+                "lo_log_extras"
+            ],
+            [
+                "txt_rev_count"
+            ],
+            [
+                "txt_rev_total"
+            ],
+            [
+                "lo_extras_orders"
+            ]
+        ],
+        "info": ""
+    },
+    {
+        "id": "http_telegram",
+        "type": "http request",
+        "z": "tab_extras",
+        "name": "Telegram sendMessage",
+        "method": "POST",
+        "ret": "obj",
+        "paytoqs": "ignore",
+        "url": "",
+        "tls": "",
+        "persist": false,
+        "proxy": "",
+        "insecureHTTPParser": false,
+        "authType": "",
+        "senderr": true,
+        "headers": [],
+        "x": 640,
+        "y": 120,
+        "wires": [
+            [
+                "chg_strip_url"
+            ]
+        ]
+    },
+    {
+        "id": "chg_strip_url",
+        "type": "change",
+        "z": "tab_extras",
+        "name": "xóa URL và header",
+        "rules": [
+            {
+                "t": "delete",
+                "p": "url",
+                "pt": "msg"
+            },
+            {
+                "t": "delete",
+                "p": "responseUrl",
+                "pt": "msg"
+            },
+            {
+                "t": "delete",
+                "p": "redirectList",
+                "pt": "msg"
+            },
+            {
+                "t": "delete",
+                "p": "headers",
+                "pt": "msg"
+            }
+        ],
+        "action": "",
+        "property": "",
+        "from": "",
+        "to": "",
+        "reg": false,
+        "x": 640,
+        "y": 180,
+        "wires": [
+            [
+                "fn_extras_result"
+            ]
+        ]
+    },
+    {
+        "id": "fn_extras_result",
+        "type": "function",
+        "z": "tab_extras",
+        "name": "kết quả gửi hóa đơn",
+        "func": "// Runs after the URL, redirect list and headers have been deleted, so nothing\n// here can carry the bot token. Error text from the HTTP node is redacted as\n// well, because a transport error can quote the request URL.\n// Outputs: 1 log, 2 dashboard toast.\nconst deviceId = msg.deviceId || 'unknown';\nconst orderId = msg.orderId || 'unknown';\n\nfunction redact(value) {\n    return String(value)\n        .replace(/bot\\d+:[A-Za-z0-9_-]+/g, 'bot<redacted>')\n        .replace(/api\\.telegram\\.org/g, '<telegram-api>');\n}\n\nconst body = msg.payload;\nif (body && body.ok === true) {\n    return [{ deviceId: deviceId, event: 'RECEIPT_SENT', fields: { orderId: orderId } }, null];\n}\n\nconst reason = redact((body && (body.description || body.error_code)) || msg.statusCode || body || 'unknown');\nreturn [\n    { deviceId: deviceId, event: 'RECEIPT_FAILED', fields: { orderId: orderId, reason: reason } },\n    { payload: 'Không gửi được hóa đơn Telegram: ' + reason },\n];\n",
+        "outputs": 2,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 640,
+        "y": 240,
+        "wires": [
+            [
+                "lo_log_extras"
+            ],
+            [
+                "lo_extras_toast"
+            ]
+        ],
+        "info": ""
+    },
+    {
+        "id": "txt_rev_count",
+        "type": "ui-text",
+        "z": "tab_extras",
+        "group": "grp_revenue",
+        "order": 1,
+        "width": 0,
+        "height": 0,
+        "name": "",
+        "label": "Số đơn",
+        "format": "{{msg.payload}}",
+        "layout": "row-spread",
+        "style": false,
+        "font": "Helvetica",
+        "fontSize": 16,
+        "color": "#717171",
+        "wrapText": false,
+        "className": "",
+        "value": "payload",
+        "valueType": "msg",
+        "x": 900,
+        "y": 300,
+        "wires": []
+    },
+    {
+        "id": "txt_rev_total",
+        "type": "ui-text",
+        "z": "tab_extras",
+        "group": "grp_revenue",
+        "order": 2,
+        "width": 0,
+        "height": 0,
+        "name": "",
+        "label": "Doanh thu",
+        "format": "{{msg.payload}}",
+        "layout": "row-spread",
+        "style": true,
+        "font": "Helvetica",
+        "fontSize": 28,
+        "color": "#717171",
+        "wrapText": false,
+        "className": "",
+        "value": "payload",
+        "valueType": "msg",
+        "x": 900,
+        "y": 340,
+        "wires": []
+    },
+    {
+        "id": "lo_log_extras",
+        "type": "link out",
+        "z": "tab_extras",
+        "name": "log",
+        "mode": "link",
+        "links": [
+            "li_log"
+        ],
+        "x": 900,
+        "y": 200,
+        "wires": []
+    },
+    {
+        "id": "lo_extras_orders",
+        "type": "link out",
+        "z": "tab_extras",
+        "name": "orders table",
+        "mode": "link",
+        "links": [
+            "li_dash_orders"
+        ],
+        "x": 900,
+        "y": 240,
+        "wires": []
+    },
+    {
+        "id": "lo_extras_toast",
+        "type": "link out",
+        "z": "tab_extras",
+        "name": "toast",
+        "mode": "link",
+        "links": [
+            "li_dash_toast"
+        ],
+        "x": 900,
+        "y": 380,
         "wires": []
     }
 ]
