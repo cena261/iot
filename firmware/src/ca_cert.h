@@ -1,6 +1,5 @@
 #pragma once
 
-// ISRG Root X1. Source: certs/isrgrootx1.pem.
 constexpr char ISRG_ROOT_X1[] PROGMEM = R"CERT(
 -----BEGIN CERTIFICATE-----
 MIIFazCCA1OgAwIBAgIRAIIQz7DSQONZRGPgu2OCiwAwDQYJKoZIhvcNAQELBQAw

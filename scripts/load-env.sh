@@ -1,8 +1,3 @@
-# shellcheck shell=sh
-# Sourced helper: parses (never sources) the project .env and exports its keys.
-# Usage: . scripts/load-env.sh   (ENV_FILE overrides the default path)
-# Values are never printed. Rejected lines print ENV_INVALID|key=<KEY> and return 1.
-
 if [ -z "${REPO_ROOT:-}" ]; then
   _le_src="${BASH_SOURCE:-$0}"
   case "$_le_src" in

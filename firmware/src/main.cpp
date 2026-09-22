@@ -1,7 +1,3 @@
-// Smart Checkout edge device (week 5): reads RFID, the Confirm button and the
-// IR input, publishes them over MQTT, and renders what the Node-RED middleware
-// sends back on `display`. Product lookup, cart, duplicate filtering and
-// checkout live in the middleware.
 #include <Arduino.h>
 #include <LiquidCrystal_I2C.h>
 #include <MFRC522.h>
@@ -24,10 +20,7 @@ constexpr uint8_t CONFIRM_BUTTON_PIN = AppConfig::CONFIRM_BUTTON_PIN;
 constexpr uint8_t IR_SENSOR_PIN = AppConfig::IR_SENSOR_PIN;
 constexpr uint32_t BUTTON_DEBOUNCE_MS = 50;
 constexpr uint32_t OFFLINE_FEEDBACK_MS = 900;
-// The LCD text may hold for up to 10 s, but the LED only flashes, as in week 3.
 constexpr uint32_t REMOTE_LED_MAX_MS = 1000;
-// E1: no display from the middleware this long after an input means it is down
-// (longer than the 4000 ms end-to-end latency ceiling).
 constexpr uint32_t RESPONSE_TIMEOUT_MS = 6000;
 constexpr uint32_t LOCAL_MESSAGE_HOLD_MS = 3000;
 constexpr size_t MAX_UID_LENGTH = 14;
@@ -60,15 +53,14 @@ void printPaddedLine(const char *text, uint8_t row) {
 }
 
 void showReady() {
-  remoteDisplayActive = false;  // a local screen replaces any remote hold
+  remoteDisplayActive = false;
   localScreenActive = false;
   printPaddedLine("SMART CHECKOUT", 0);
   printPaddedLine("SCAN ITEM", 1);
 }
 
-// Device-side message (offline, no response); returns to READY on its own.
 void showLocalMessage(const char *line1, const char *line2, uint32_t holdMs) {
-  remoteDisplayActive = false;  // a local screen replaces any remote hold
+  remoteDisplayActive = false;
   localScreenActive = true;
   localScreenResetAt = millis() + holdMs;
   printPaddedLine(line1, 0);
@@ -125,7 +117,6 @@ void handleMqttCommand(const char *command) {
   } else if (strcmp(command, "beep") == 0) {
     setFeedback(true, 300);
   } else if (strcmp(command, "reconnect") == 0 && mqttLink.dropForTest()) {
-    // Accepted: the link drops and reconnects on the next loop.
   } else {
     Serial.println("RX_INVALID|topic=command|");
     return;
@@ -134,7 +125,7 @@ void handleMqttCommand(const char *command) {
 }
 
 void handleMqttDisplay(const DisplayMessage &message) {
-  responsePending = false;  // the middleware answered
+  responsePending = false;
   localScreenActive = false;
   printPaddedLine(message.line1, 0);
   printPaddedLine(message.line2, 1);
@@ -154,7 +145,6 @@ void handleMqttDisplay(const DisplayMessage &message) {
                 static_cast<unsigned long>(millis()));
 }
 
-// Returns the LCD to the ready screen when a remote or local message expires.
 void updateScreens() {
   if (remoteDisplayActive &&
       static_cast<int32_t>(millis() - remoteDisplayResetAt) >= 0) {
@@ -166,7 +156,6 @@ void updateScreens() {
   }
 }
 
-// E1: waits for the middleware's display after an rfid or button publish.
 void expectResponse(const char *after) {
   responsePending = true;
   responseAfter = after;
@@ -183,7 +172,6 @@ void updateResponseTimer() {
   Serial.printf("NO_RESPONSE|after=%s|\n", responseAfter);
 }
 
-// Inputs are never queued while offline; the customer retries once linked.
 void rejectOffline(const char *input) {
   showLocalMessage("OFFLINE", "PLEASE WAIT", OFFLINE_FEEDBACK_MS);
   setFeedback(false, OFFLINE_FEEDBACK_MS);
@@ -212,7 +200,6 @@ void normalizeUid(const MFRC522::Uid &rawUid, char *destination,
   destination[output] = '\0';
 }
 
-// Debounced Confirm button: one event per press-and-release cycle.
 bool readConfirmPress() {
   static bool rawState = HIGH;
   static bool stableState = HIGH;
@@ -235,8 +222,6 @@ bool readConfirmPress() {
   return false;
 }
 
-// Debounced IR input (a push button stands in for the IR sensor, see
-// docs/decisions/connectivity-spike.md). Reports both edges.
 bool readIrChange(int &value) {
   static bool rawState = HIGH;
   static bool stableState = HIGH;
@@ -279,8 +264,6 @@ void publishConfirm() {
       static_cast<unsigned long>(inputMs));
 }
 
-// Reads a tag, normalises the UID and publishes it. The middleware decides
-// what the scan means; the device only shows the answer.
 void readRfid() {
   if (!rfid.PICC_IsNewCardPresent() || !rfid.PICC_ReadCardSerial()) return;
   char uid[MAX_UID_LENGTH + 1];
@@ -300,7 +283,7 @@ void readRfid() {
   rfid.PICC_HaltA();
   rfid.PCD_StopCrypto1();
 }
-}  // namespace
+}
 
 void setup() {
   Serial.begin(115200);

@@ -1,6 +1,3 @@
-// Pins, timings and build-time credentials for the Smart Checkout device.
-// MQTT_HOST/USER/PASS/DEVICE_ID come from the .env through platformio.ini
-// build flags, so no credential is stored in the repository.
 #pragma once
 
 #include <Arduino.h>
@@ -38,12 +35,9 @@ constexpr uint8_t IR_SENSOR_PIN = 33;
 constexpr uint16_t MQTT_PORT = 8883;
 constexpr uint16_t MQTT_BUFFER_SIZE = 768;
 constexpr uint16_t MQTT_KEEPALIVE_SECONDS = 15;
-// Bounds on one blocking connect attempt (TCP connect, TLS handshake, CONNACK).
 constexpr uint32_t TCP_CONNECT_TIMEOUT_S = 5;
 constexpr uint32_t TLS_HANDSHAKE_TIMEOUT_S = 10;
 constexpr uint16_t MQTT_SOCKET_TIMEOUT_S = 5;
-// A reconnect command this soon after connecting is ignored, so a retained
-// command cannot trap the device in a reconnect loop.
 constexpr uint32_t RECONNECT_COMMAND_GUARD_MS = 3000;
 constexpr uint32_t WIFI_RETRY_MS = 5000;
 constexpr const char *MQTT_HOST_VALUE = MQTT_HOST;
@@ -52,4 +46,4 @@ constexpr const char *MQTT_PASS_VALUE = MQTT_PASS;
 constexpr const char *DEVICE_ID_VALUE =
     DEVICE_ID[0] == '\0' ? "checkout01" : DEVICE_ID;
 constexpr const char *FW_VERSION = "w07";
-}  // namespace AppConfig
+}

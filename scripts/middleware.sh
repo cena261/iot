@@ -1,13 +1,8 @@
 #!/bin/bash
-# Manage the Node-RED middleware container.
-# Usage: scripts/middleware.sh up|down|logs|status
-# Only one Node-RED instance may serve the shared HiveMQ cluster: `up` refuses
-# to start when the retained sys status reports another instance online.
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"
-# shellcheck source=load-env.sh
 . "$REPO_ROOT/scripts/load-env.sh"
 
 compose=(docker compose --env-file "$REPO_ROOT/.env" -f "$REPO_ROOT/middleware/docker-compose.yml")
@@ -18,14 +13,11 @@ usage() {
   exit 2
 }
 
-# Prints the instance name of another online middleware, or nothing.
-# Fails (return 1) when the broker cannot be checked, so `up` never starts blind.
 other_online_instance() {
   local retained rc=0
   retained="$(mosquitto_sub -h "$HIVEMQ_HOST" -p "${HIVEMQ_PORT:-8883}" \
     --cafile certs/isrgrootx1.pem -u "$HIVEMQ_TESTER_USER" -P "$HIVEMQ_TESTER_PASS" \
     -t "$sys_topic" -C 1 -W 5 2>/dev/null)" || rc=$?
-  # 27 = timed out: no retained status, so no other instance has announced itself.
   [ "$rc" -eq 27 ] && return 0
   [ "$rc" -eq 0 ] || return 1
   RETAINED="$retained" SELF="$NODE_RED_INSTANCE" node -e '
