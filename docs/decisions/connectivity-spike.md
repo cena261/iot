@@ -53,7 +53,7 @@ Quy tắc:
 
 Số phút CI còn lại của tài khoản đang dùng (ước tính; `scripts/e2e.sh` đọc dòng này, từ chối chạy khi không đủ 3 phút cho mỗi lần chạy, và tự trừ sau mỗi lần chạy). Khi đổi sang tài khoản Wokwi khác, cập nhật token trong Keychain và đặt lại số này.
 
-WOKWI_MINUTES_LEFT=12
+WOKWI_MINUTES_LEFT=17
 
 ## Nhật ký chạy Wokwi CLI
 
@@ -84,5 +84,6 @@ WOKWI_MINUTES_LEFT=12
 | 2026-09-22 | hiện tại | `tests/w08-e2e.test.yaml` (`scripts/e2e.sh`, tag `w08`, lần 2) | khoảng 95 s | đạt |
 | 2026-09-22 | hiện tại | `tests/w06-remote.test.yaml` (Phase 7, người dùng bấm Thanh toán, Thử còi, Xóa giỏ trên dashboard) | khoảng 110 s | đạt |
 | 2026-09-22 | hiện tại | `tests/w08-e2e.test.yaml` (`scripts/e2e.sh`, tag `tmp-20260922-125658`, lần 1) | khoảng 100 s | đạt |
+| 2026-09-22 | hiện tại | `tests/w08-e2e.test.yaml` (`scripts/e2e.sh`, tag `w09`, lần 1) | khoảng 101 s | đạt |
 
 Số phút còn lại hiện tại: xem dòng `WOKWI_MINUTES_LEFT=` ở trên (runner tự cập nhật; các lần chạy thủ công được trừ bằng tay).

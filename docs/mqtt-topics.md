@@ -4,6 +4,9 @@ Tài liệu này là contract MQTT cho thiết bị `checkout01` (demo) và `tes
 (kiểm thử). `sys` là `deviceId` dành riêng cho trạng thái hệ thống. Mọi payload
 ứng dụng là JSON UTF-8.
 
+Đây là **bản contract cuối kỳ** (chốt tuần 9, 2026-09-22): mọi topic dưới đây đã
+được hiện thực và có test; không còn topic nào ở trạng thái dự kiến.
+
 ## QoS và retained
 
 Firmware tuần 4 dùng `knolleary/PubSubClient@2.8`. Thư viện bảo đảm LWT QoS 1
@@ -28,10 +31,10 @@ Topic thiết bị có dạng `smartcheckout/{deviceId}/{leaf}`.
 |---|---|---|---:|---|---|
 | `rfid` | uplink | ESP32 → Node-RED | 0 | không | `{"deviceId":"checkout01","uid":"A1B2C3D4","seq":12,"ms":84211,"ts":1790000000}` |
 | `sensor` | uplink | ESP32 → Node-RED | 0 | không | `{"deviceId":"checkout01","type":"ir","value":1,"seq":13,"ms":85020,"ts":1790000001}` / `{"deviceId":"checkout01","type":"button","value":"confirm","seq":14,"ms":90011,"ts":1790000006}` |
-| `status` | uplink | ESP32 → Node-RED | online: 0; LWT: 1 | có | `{"deviceId":"checkout01","online":true,"fw":"w04","ip":"10.10.0.2","rssi":-45,"uptimeS":12}`; LWT `{"deviceId":"checkout01","online":false}` |
+| `status` | uplink | ESP32 → Node-RED | online: 0; LWT: 1 | có | `{"deviceId":"checkout01","online":true,"fw":"w07","ip":"10.10.0.2","rssi":-45,"uptimeS":12}`; LWT `{"deviceId":"checkout01","online":false}` |
 | `display` | downlink | Node-RED → ESP32 | publish/request 1 | không | `{"type":"PRODUCT_ADDED","line1":"Coca Cola","line2":"TOTAL 22,000","led":"green","beep":"ok","holdMs":1500,"name":"Coca Cola","price":10000,"total":22000}` |
 | `command` | downlink | Node-RED/Dashboard → ESP32 | publish/request 1 | không | `{"cmd":"ping"}` / `{"cmd":"beep"}` / `{"cmd":"reconnect"}` |
-| `request` | app → middleware | Dashboard/tests → Node-RED | 1 | không | `{"action":"clear"}` / `{"action":"checkout"}` (xử lý từ phase 4) |
+| `request` | app → middleware | Dashboard/tests → Node-RED | 1 | không | `{"deviceId":"checkout01","action":"clear"}` / `{"deviceId":"checkout01","action":"checkout"}` — chỉ hai action này, mọi giá trị khác bị `validateEvent` từ chối |
 | `cart` | middleware → app | Node-RED → Dashboard/log | 1 | có | `{"deviceId":"checkout01","items":[{"sku":"SP001","name":"Coca Cola","qty":2,"price":10000,"subtotal":20000}],"totalQty":2,"total":20000,"state":"SCANNING","updatedAt":"2026-09-21T10:00:00+07:00"}` |
 | `checkout` | middleware → app | Node-RED → Dashboard/log | 1 | không | `{"deviceId":"checkout01","orderId":"ORD-20260921-0001","items":[],"itemCount":3,"totalQty":3,"total":30000,"status":"SUCCESS","ts":"2026-09-21T10:01:00+07:00"}` |
 | `alert` | middleware → app | Node-RED → Dashboard/log | 1 | không | `{"deviceId":"checkout01","code":"UNKNOWN_UID","severity":"warning","uid":"C0FFEE99","message":"Unknown product","ts":"2026-09-21T10:01:00+07:00"}` |
@@ -57,7 +60,8 @@ publish `{"online":true,"instance":"<NODE_RED_INSTANCE>","host":"<hostname>"}`
 - `name`, `price`, `total` là field tương thích hướng dẫn, tùy chọn trong
   `PRODUCT_ADDED` và `CHECKOUT_OK`; firmware chỉ render `line1`/`line2`.
 - `ms` là `millis()` ngay lúc input xảy ra, `seq` tăng theo từng input publish.
-  Phase 4 dùng `ms` để xác định duplicate mà không phụ thuộc độ trễ mạng.
+  Rule chống quét trùng (R2) so `ms` của thiết bị nên độ trễ mạng không làm sai
+  kết quả; thiết bị khởi động lại thì Node-RED xóa mốc cũ (`scanClockRestarted`).
 - Alert code: `UNKNOWN_UID`, `DUPLICATE_SCAN`, `EMPTY_CART`, `TAG_TIMEOUT`,
   `DEVICE_OFFLINE`, `CART_ABANDONED`. `DEVICE_ONLINE` chỉ ghi log.
 
@@ -76,6 +80,10 @@ thiết bị kết nối lại liên tục.
 `itemCount` là count trong hướng dẫn. `sensor` chứa cả nút Confirm. Contract bổ
 sung `request`, `ms`, `seq` và topic trạng thái `sys`. Ngoài ra QoS được ghi
 theo khả năng thực tế của PubSubClient như mục trên.
+
+Tin dùng cho từng tình huống test: `docs/test-cases.md`. Minh chứng contract chạy
+thật (một dòng JSON mỗi tin, kèm topic và cờ retained):
+`evidence/w09-run1-mqtt.jsonl`.
 
 ## Serial contract
 

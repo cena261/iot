@@ -52,6 +52,19 @@ flowchart LR
 
 Tab thứ tư "Dashboard" (tuần 6) được mô tả trong `docs/dashboard.md`.
 
+## Ảnh flow trong editor
+
+Bốn tab thật trong Node-RED editor (<http://127.0.0.1:1880>), chụp ở tuần 9:
+
+| Tab | Ảnh | Nội dung chính |
+|---|---|---|
+| Ingest | ![Tab Ingest](../evidence/w09-flow-ingest.png) | 4 node `mqtt in`, `validate + route`, nhánh trạng thái thiết bị (R5) |
+| Checkout logic | ![Tab Checkout logic](../evidence/w09-flow-logic.png) | Product DB, `apply scan`, `apply checkout`, `clear cart`, timer R4, bộ lập lịch R6, `mqtt out` |
+| Logging | ![Tab Logging](../evidence/w09-flow-logging.png) | `log line` → `events.jsonl` và `global.history` |
+| Dashboard | ![Tab Dashboard](../evidence/w09-flow-dashboard.png) | Các node dashboard và 4 nút điều khiển (xem `docs/dashboard.md`) |
+
+Ảnh chỉ để đối chiếu; nguồn sự thật vẫn là `middleware/node-red/data/flows.json`.
+
 ## Từng nhóm node
 
 | Tab | Node | Việc làm |
