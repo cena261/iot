@@ -121,6 +121,49 @@ describe('Node-RED middleware (device test01)', () => {
     await again;
   });
 
+  test('IR without a tag read raises TAG_TIMEOUT (R4)', async () => {
+    // The tag window is 5 s plus a 5 s network margin, so the timeout lands at about 10 s.
+    const shown = tester.waitFor(`${BASE}/display`, byType('TAG_TIMEOUT'), 13000);
+    const alert = tester.waitFor(`${BASE}/alert`, (p) => p.code === 'TAG_TIMEOUT', 13000);
+    await tester.publish(`${BASE}/sensor`, { deviceId: DEVICE, type: 'ir', value: 1, ms: 1000, seq: 1 });
+    await shown;
+    await alert;
+  });
+
+  test('a tag read soon after IR cancels the timeout (R4)', async () => {
+    await tester.publish(`${BASE}/sensor`, { deviceId: DEVICE, type: 'ir', value: 1, ms: 1000, seq: 1 });
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    const added = tester.waitFor(`${BASE}/display`, byType('PRODUCT_ADDED'));
+    await scan('A1B2C3D4', 2000);
+    await added;
+    assert.equal(await tester.expectNone(`${BASE}/display`, byType('TAG_TIMEOUT'), 12000), true);
+  });
+
+  test('a tag read just before IR does not start the timeout (R4)', async () => {
+    const added = tester.waitFor(`${BASE}/display`, byType('PRODUCT_ADDED'));
+    await scan('A1B2C3D4', 20000);
+    await added;
+    await tester.publish(`${BASE}/sensor`, { deviceId: DEVICE, type: 'ir', value: 1, ms: 20500, seq: 2 });
+    assert.equal(await tester.expectNone(`${BASE}/display`, byType('TAG_TIMEOUT'), 12000), true);
+  });
+
+  test('checkout after IR cancels the timeout (R4)', async () => {
+    await tester.publish(`${BASE}/sensor`, { deviceId: DEVICE, type: 'ir', value: 1, ms: 30000, seq: 1 });
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    const rejected = tester.waitFor(`${BASE}/display`, byType('EMPTY_CART'));
+    await tester.publish(`${BASE}/sensor`, { deviceId: DEVICE, type: 'button', value: 'confirm', ms: 31000, seq: 2 });
+    await rejected;
+    assert.equal(await tester.expectNone(`${BASE}/display`, byType('TAG_TIMEOUT'), 12000), true);
+  });
+
+  test('a live offline status raises DEVICE_OFFLINE (R5)', async () => {
+    await tester.publish(`${BASE}/status`, { deviceId: DEVICE, online: true, uptimeS: 500 });
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    const alert = tester.waitFor(`${BASE}/alert`, (p) => p.code === 'DEVICE_OFFLINE', 5000);
+    await tester.publish(`${BASE}/status`, { deviceId: DEVICE, online: false });
+    await alert;
+  });
+
   test('an invalid UID produces no display', async () => {
     await scan('zz', 1000);
     assert.equal(await tester.expectNone(`${BASE}/display`), true);

@@ -261,3 +261,57 @@ test('receiptLines renders the simulated receipt', () => {
 test('vnTime shows Vietnam local time', () => {
   assert.equal(core.vnTime('2026-09-21T17:30:00.000Z'), '00:30:00');
 });
+
+test('findAbandoned returns only SCANNING carts idle for at least the timeout', () => {
+  const now = Date.parse('2026-09-21T10:10:00.000Z');
+  const carts = {
+    old: { items: {}, state: 'SCANNING', lastScan: {}, updatedAt: '2026-09-21T10:04:00.000Z' },
+    fresh: { items: {}, state: 'SCANNING', lastScan: {}, updatedAt: '2026-09-21T10:08:00.000Z' },
+    idle: { items: {}, state: 'IDLE', lastScan: {}, updatedAt: '2026-09-21T09:00:00.000Z' },
+    exact: { items: {}, state: 'SCANNING', lastScan: {}, updatedAt: '2026-09-21T10:05:00.000Z' },
+    noTime: { items: {}, state: 'SCANNING', lastScan: {}, updatedAt: null },
+  };
+  assert.deepEqual(core.findAbandoned(carts, now, 300000).sort(), ['exact', 'old']);
+  assert.deepEqual(core.findAbandoned(undefined, now, 300000), []);
+});
+
+test('deviceStatusEvent follows the offline/online truth table', () => {
+  const cases = [
+    [true, { online: false }, false, 'DEVICE_OFFLINE'],
+    [undefined, { online: false }, false, 'DEVICE_OFFLINE'],
+    [false, { online: false }, false, null],
+    [false, { online: true }, false, 'DEVICE_ONLINE'],
+    [true, { online: true }, false, null],
+    [undefined, { online: true }, false, null],
+    [true, { online: false }, true, null],
+    [false, { online: true }, true, null],
+    [undefined, { online: false }, true, null],
+  ];
+  for (const [prev, status, retained, expected] of cases) {
+    assert.equal(core.deviceStatusEvent(prev, status, retained), expected, JSON.stringify([prev, status, retained]));
+  }
+});
+
+test('tagTimeoutDisplay fits the LCD and uses the TAG_TIMEOUT type', () => {
+  const display = core.tagTimeoutDisplay();
+  assert.equal(display.type, 'TAG_TIMEOUT');
+  assert.equal(display.line1, 'TAG NOT FOUND');
+  assert.equal(display.line2, 'SCAN AGAIN');
+  assertDisplay(display);
+});
+
+test('tagReadRecently finds a tag accepted up to 5 s before the IR edge', () => {
+  const cart = scan(undefined, 'A1B2C3D4', 10000).cart;
+  assert.equal(core.tagReadRecently(cart, 10800), true);
+  assert.equal(core.tagReadRecently(cart, 15000), false);
+  assert.equal(core.tagReadRecently(cart, 9000), false);
+  assert.equal(core.tagReadRecently(undefined, 10800), false);
+  assert.equal(core.tagReadRecently(cart, undefined), false);
+});
+
+test('isValidDeviceId accepts normal ids and refuses reserved names', () => {
+  assert.equal(core.isValidDeviceId('checkout01'), true);
+  for (const id of ['sys', '__proto__', 'constructor', 'prototype', '', 'a/b', 'x'.repeat(33)]) {
+    assert.equal(core.isValidDeviceId(id), false, id);
+  }
+});
