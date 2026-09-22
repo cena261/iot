@@ -157,3 +157,30 @@ Dashboard ở <http://127.0.0.1:1880/dashboard> có tài khoản đăng nhập *
 | `ENV_INVALID|key=<KEY>` | Giá trị của khóa đó chứa ký tự không cho phép; sửa theo mục 4 |
 
 **Kiểm tra thành công:** sau khi xử lý, chạy lại lệnh kiểm tra của mục liên quan và thấy đúng dòng OK của mục đó.
+
+## 10. Telegram (chỉ nhánh `main`)
+
+Phần mở rộng ngoài phạm vi workbook: sau mỗi lần thanh toán, Node-RED gửi hóa đơn vào một chat Telegram. Các nhánh `week-*` **không** có phần này.
+
+Bỏ trống hai biến `TELEGRAM_*` trong `.env` là hợp lệ — Node-RED sẽ bỏ qua bước gửi, ghi log `RECEIPT_SKIPPED`, và việc thanh toán vẫn chạy bình thường.
+
+**Bước 1 — tạo bot.** Mở Telegram, tìm **@BotFather**, gửi `/newbot`, đặt tên hiển thị và username kết thúc bằng `bot`. BotFather trả về một token dạng `<số>:<chuỗi chữ và số>`. Dán token đó vào `TELEGRAM_BOT_TOKEN` trong `.env`.
+
+**Bước 2 — lấy chat id.** Mở chat với bot vừa tạo và bấm **Start** (hoặc gửi `/start`). Nếu muốn gửi vào nhóm thì thêm bot vào nhóm rồi nhắn một tin bất kỳ. Sau đó chạy:
+
+```bash
+. scripts/load-env.sh
+curl -s "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/getUpdates" | python3 -m json.tool | grep -A3 '"chat"'
+```
+
+Lấy giá trị `"id"` trong khối `"chat"` và dán vào `TELEGRAM_CHAT_ID`. Chat riêng cho số dương; nhóm cho số âm (ví dụ `-1001234567890`).
+
+**Bước 3 — nạp lại middleware.**
+
+```bash
+./scripts/middleware.sh down && ./scripts/middleware.sh up
+```
+
+**Kiểm tra thành công:** thanh toán một đơn (bấm Confirm trên Wokwi hoặc nút Thanh toán trên dashboard), hóa đơn hiện trong chat Telegram, và `middleware/node-red/data/logs/events.jsonl` có dòng `"event":"RECEIPT_SENT"` cùng `orderId` của đơn đó.
+
+**Bảo mật:** token chỉ nằm trong `.env`, không bao giờ được commit và không bao giờ xuất hiện trong log. Node-RED dựng URL lúc chạy rồi xóa `msg.url` ngay sau khi gọi, nên log không chứa token. Nếu lỡ để lộ token, gửi `/revoke` cho BotFather rồi tạo token mới.
