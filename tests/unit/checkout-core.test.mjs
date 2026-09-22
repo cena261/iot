@@ -386,3 +386,35 @@ test('revenueToday returns zeros for an empty history', () => {
   assert.deepEqual(core.revenueToday([], '2026-09-21T13:05:09.000Z'), { count: 0, total: 0 });
   assert.deepEqual(core.revenueToday(undefined, '2026-09-21T13:05:09.000Z'), { count: 0, total: 0 });
 });
+
+test('formatReceipt escapes the quantity as well as the name', () => {
+  const order = {
+    orderId: 'ORD-20260922-0005',
+    items: [{ sku: 'SP010', name: 'Nước', qty: '1 <a href="http://evil">bấm vào đây</a>', price: 5000, subtotal: 5000 }],
+    itemCount: 1,
+    totalQty: 1,
+    total: 5000,
+    status: 'SUCCESS',
+    ts: '2026-09-21T13:05:09.000Z',
+  };
+  const text = core.formatReceipt(order);
+  assert.ok(!text.includes('<a href'), 'a crafted quantity must not inject a link');
+  assert.ok(text.includes('&lt;a href='), text);
+});
+
+test('redactSecrets removes a Telegram token whatever its shape', () => {
+  const wellFormed = 'RequestError: connect ECONNREFUSED https://api.telegram.org/bot123456:AA-bb_CC/sendMessage';
+  const redacted = core.redactSecrets(wellFormed);
+  assert.ok(!redacted.includes('123456:AA-bb_CC'), redacted);
+  assert.ok(!redacted.includes('api.telegram.org'), redacted);
+
+  // A mistyped token in .env has no colon, so a token-shaped rule alone would miss it.
+  const malformed = 'Error: getaddrinfo ENOTFOUND https://api.telegram.org/botWRONGTOKENVALUE/sendMessage';
+  const redacted2 = core.redactSecrets(malformed);
+  assert.ok(!redacted2.includes('WRONGTOKENVALUE'), redacted2);
+});
+
+test('redactSecrets leaves ordinary text alone', () => {
+  assert.equal(core.redactSecrets('Bad Request: chat not found'), 'Bad Request: chat not found');
+  assert.equal(core.redactSecrets(404), '404');
+});

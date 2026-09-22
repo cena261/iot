@@ -305,6 +305,16 @@ function escapeHtml(text) {
     .replace(/>/g, '&gt;');
 }
 
+// Error text from the HTTP node can quote the request URL, which carries the bot
+// token. The path rule catches a mistyped token too, which a token-shaped
+// pattern alone would miss.
+function redactSecrets(value) {
+  return String(value)
+    .replace(/\/bot[^/\s]+\//g, '/bot<redacted>/')
+    .replace(/bot\d+:[A-Za-z0-9_-]+/g, 'bot<redacted>')
+    .replace(/api\.telegram\.org/g, '<telegram-api>');
+}
+
 function formatReceipt(order) {
   const at = new Date(order.ts);
   const lines = [
@@ -312,7 +322,7 @@ function formatReceipt(order) {
     `Mã đơn: ${escapeHtml(order.orderId)}`,
     `Thời gian: ${VN_DATE.format(at)} ${VN_TIME.format(at)}`,
     '',
-    ...order.items.map((item) => `${escapeHtml(item.name)} x${item.qty} — ${formatVnd(item.subtotal)}`),
+    ...order.items.map((item) => `${escapeHtml(item.name)} x${escapeHtml(item.qty)} — ${formatVnd(item.subtotal)}`),
     '',
     `<b>TỔNG: ${formatVnd(order.total)}</b>`,
     'Cảm ơn quý khách!',
@@ -364,6 +374,7 @@ module.exports = {
   orderRow,
   receiptLines,
   formatReceipt,
+  redactSecrets,
   appendOrder,
   revenueToday,
   ORDER_HISTORY_LIMIT,
