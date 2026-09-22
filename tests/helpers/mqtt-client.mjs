@@ -17,7 +17,10 @@ function parse(buffer) {
   }
 }
 
-export async function connectTester(topics) {
+// onMessage (optional) sees every message, including retained ones delivered
+// on subscribe, because it is attached before subscribing. onClose (optional)
+// is called if the connection drops without end() being called.
+export async function connectTester(topics, { onMessage, onClose } = {}) {
   const client = mqtt.connect({
     host: process.env.HIVEMQ_HOST,
     port: Number(process.env.HIVEMQ_PORT || 8883),
@@ -40,8 +43,11 @@ export async function connectTester(topics) {
   client.on('message', (topic, buffer, packet) => {
     const message = { topic, retain: packet.retain === true, payload: parse(buffer), at: Date.now() };
     messages.push(message);
+    if (onMessage) onMessage(message);
     for (const waiter of waiters) waiter(message);
   });
+  let ending = false;
+  if (onClose) client.on('close', () => { if (!ending) onClose(); });
   await client.subscribeAsync(topics, { qos: 1 });
 
   return {
@@ -82,6 +88,7 @@ export async function connectTester(topics) {
     },
 
     end() {
+      ending = true;
       return client.endAsync();
     },
   };

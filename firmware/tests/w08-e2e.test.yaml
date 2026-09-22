@@ -1,0 +1,70 @@
+name: 'Smart Checkout W8 end to end (guide scenario + faults + remote clear)'
+version: 1
+author: 'Topic 51 Smart Checkout'
+# Run through scripts/e2e.sh, which captures MQTT, runs the remote-clear helper
+# and asserts the logs. Needs Node-RED running and an empty cart (--clear-cart).
+# No long idle waits: a slow cloud simulation can let the broker drop an idle
+# device. The IR tag timeout is the last step so nothing depends on the link
+# after that wait.
+steps:
+  - wait-serial: 'MQTT_OK|reconnects=0|'
+
+  # Guide normal scenario: Coca Cola + Oreo + Milk = 30,000 VND.
+  - set-control: { part-id: rfid1, control: card, value: 0 }
+  - set-control: { part-id: rfid1, control: tagPresent, value: 1 }
+  - wait-serial: 'RX|display|type=PRODUCT_ADDED|line1=Coca Cola|line2=TOTAL 10,000|'
+  - set-control: { part-id: rfid1, control: tagPresent, value: 0 }
+  - delay: 250ms
+
+  - set-control: { part-id: rfid1, control: card, value: 1 }
+  - set-control: { part-id: rfid1, control: tagPresent, value: 1 }
+  - wait-serial: 'RX|display|type=PRODUCT_ADDED|line1=Oreo|line2=TOTAL 22,000|'
+  - set-control: { part-id: rfid1, control: tagPresent, value: 0 }
+
+  # Same Oreo again within 2 s on the device clock: duplicate, total unchanged.
+  - delay: 300ms
+  - set-control: { part-id: rfid1, control: tagPresent, value: 1 }
+  - wait-serial: 'RX|display|type=DUPLICATE|'
+  - set-control: { part-id: rfid1, control: tagPresent, value: 0 }
+  - delay: 250ms
+
+  - set-control: { part-id: rfid1, control: card, value: 2 }
+  - set-control: { part-id: rfid1, control: tagPresent, value: 1 }
+  - wait-serial: 'RX|display|type=PRODUCT_ADDED|line1=Milk|line2=TOTAL 30,000|'
+  - set-control: { part-id: rfid1, control: tagPresent, value: 0 }
+  - delay: 250ms
+
+  # Unknown tag (Key Fob): rejected, total unchanged.
+  - set-control: { part-id: rfid1, control: card, value: 5 }
+  - set-control: { part-id: rfid1, control: tagPresent, value: 1 }
+  - wait-serial: 'RX|display|type=UNKNOWN_ITEM|'
+  - set-control: { part-id: rfid1, control: tagPresent, value: 0 }
+  - delay: 250ms
+
+  # Checkout: device button → Node-RED order → CHECKOUT OK on the LCD.
+  - set-control: { part-id: confirmButton, control: pressed, value: 1 }
+  - delay: 100ms
+  - set-control: { part-id: confirmButton, control: pressed, value: 0 }
+  - wait-serial: 'RX|display|type=CHECKOUT_OK|line1=CHECKOUT OK|line2=TOTAL 30,000|'
+  - take-screenshot: { part-id: lcd1, save-to: ../../evidence/tmp/e2e-lcd-checkout.png }
+
+  # Next customer scans Coca Cola; the application clears the cart remotely
+  # (scripts/e2e.sh helper → request clear → Node-RED → display on the device).
+  - delay: 250ms
+  - set-control: { part-id: rfid1, control: card, value: 0 }
+  - set-control: { part-id: rfid1, control: tagPresent, value: 1 }
+  - wait-serial: 'RX|display|type=PRODUCT_ADDED|line1=Coca Cola|line2=TOTAL 10,000|'
+  - set-control: { part-id: rfid1, control: tagPresent, value: 0 }
+  - wait-serial: 'RX|display|type=CART_CLEARED|'
+
+  # Confirm on the empty cart is rejected.
+  - set-control: { part-id: confirmButton, control: pressed, value: 1 }
+  - delay: 100ms
+  - set-control: { part-id: confirmButton, control: pressed, value: 0 }
+  - wait-serial: 'RX|display|type=EMPTY_CART|'
+
+  # IR sees an item but no tag is read: tag timeout (last step).
+  - set-control: { part-id: irSensor, control: pressed, value: 1 }
+  - wait-serial: 'TX|sensor|type=ir|value=1|'
+  - set-control: { part-id: irSensor, control: pressed, value: 0 }
+  - wait-serial: 'RX|display|type=TAG_TIMEOUT|'

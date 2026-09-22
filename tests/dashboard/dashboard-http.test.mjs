@@ -25,36 +25,36 @@ async function namespaceConnect(headers) {
 }
 
 describe('dashboard authentication', () => {
-  test('(a) page without login is refused', async () => {
+  test('page without login is refused', async () => {
     const response = await fetch(`${BASE}/dashboard`);
     assert.equal(response.status, 401);
   });
 
-  test('(b) page with login is served', async () => {
+  test('page with login is served', async () => {
     const response = await fetch(`${BASE}/dashboard`, { headers: AUTH });
     assert.equal(response.status, 200);
     assert.match(await response.text(), /id="app"/);
   });
 
-  test('(c) socket namespace connect without login is rejected', async () => {
+  test('socket namespace connect without login is rejected', async () => {
     const reply = await namespaceConnect({});
     assert.match(reply, /44\{"message":"Unauthorized"\}/);
     assert.doesNotMatch(reply, /40\{"sid"/);
   });
 
-  test('(d) socket namespace connect with login is accepted', async () => {
+  test('socket namespace connect with login is accepted', async () => {
     const reply = await namespaceConnect(AUTH);
     assert.match(reply, /40\{"sid"/);
   });
 
-  test('(e) page with a wrong password or user is refused', async () => {
+  test('page with a wrong password or user is refused', async () => {
     for (const headers of [WRONG_PASS, WRONG_USER]) {
       const response = await fetch(`${BASE}/dashboard`, { headers });
       assert.equal(response.status, 401);
     }
   });
 
-  test('(f) socket connect with a wrong password or user is rejected', async () => {
+  test('socket connect with a wrong password or user is rejected', async () => {
     for (const headers of [WRONG_PASS, WRONG_USER]) {
       const reply = await namespaceConnect(headers);
       assert.match(reply, /44\{"message":"Unauthorized"\}/);
@@ -62,7 +62,7 @@ describe('dashboard authentication', () => {
     }
   });
 
-  test('(g) socket connect from another website is rejected even with the login', async () => {
+  test('socket connect from another website is rejected even with the login', async () => {
     const reply = await namespaceConnect({ ...AUTH, Origin: 'http://evil.example' });
     assert.match(reply, /44\{"message":/);
     assert.doesNotMatch(reply, /40\{"sid"/);
