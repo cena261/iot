@@ -14,6 +14,7 @@ Ngày chạy: 2026-09-22. Lệnh: `./scripts/e2e.sh --tag w08 --runs 2` (chạy 
 
 | Lần | Kết quả | Thời gian Wokwi (thật) | LATENCY_A p50 / max | LATENCY_B p50 / max | Reconnect | Minh chứng |
 |---|---|---:|---|---|---:|---|
+| main lần 1 (có phần mở rộng) | PASS | 85 s | 257 / 1065 ms | 268 / 270 ms | 0 | `evidence/main-run1-mqtt.jsonl`, `evidence/main-run1-serial.log` |
 | w10 lần 1 | PASS | 101 s | 285 / 329 ms | 268 / 332 ms | 0 | `evidence/w10-run1-mqtt.jsonl`, `evidence/w10-run1-serial.log` |
 | w10 lần 2 | PASS | 99 s | 304 / 535 ms | 236 / 303 ms | 0 | `evidence/w10-run2-mqtt.jsonl`, `evidence/w10-run2-serial.log` |
 | w09 lần 1 | PASS | 101 s | 281 / 423 ms | 235 / 239 ms | 0 | `evidence/w09-run1-mqtt.jsonl`, `evidence/w09-run1-serial.log` |
@@ -29,7 +30,7 @@ Mỗi lần chạy, `tests/e2e/assert-e2e-log.mjs` kiểm tra:
 - Có tin `status online:true` thật trong lúc chạy, và **LWT thật** `online:false` sau sự kiện cuối cùng của thiết bị (broker tự gửi khi mô phỏng tắt).
 - Mỗi lần quét thẻ đều nhận được đúng một phản hồi hiển thị; độ trễ tối đa ≤ 4000 ms.
 
-Ảnh LCD lúc thanh toán: `evidence/w08-lcd-checkout.png`, `evidence/w09-lcd-checkout.png` và `evidence/w10-lcd-checkout.png` (`CHECKOUT OK / TOTAL 30,000`). Hai ảnh giống nhau từng byte vì LCD mô phỏng render cùng một nội dung.
+Ảnh LCD lúc thanh toán: `evidence/w08-lcd-checkout.png`, `evidence/w09-lcd-checkout.png`, `evidence/w10-lcd-checkout.png` và `evidence/main-lcd-checkout.png` (`CHECKOUT OK / TOTAL 30,000`). Hai ảnh giống nhau từng byte vì LCD mô phỏng render cùng một nội dung.
 
 ## Định nghĩa độ trễ
 
