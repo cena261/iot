@@ -1,7 +1,7 @@
 ---
 title: "Smart Checkout final project (topic 51, group N18)"
 description: "Deliver the full four-layer RFID Smart Checkout (Wokwi ESP32 → HiveMQ Cloud MQTT → Node-RED → Dashboard 2.0) as one weekly branch per workbook milestone, with main as the finished product."
-status: in-progress
+status: complete
 priority: P1
 effort: 27h
 branch: main
@@ -52,7 +52,7 @@ Build the complete topic-51 system in `/Users/cena/Documents/IoT_final`. Each wo
 | 7 | [W8 end-to-end integration](./phase-07-week08-end-to-end.md) | week-08 | 3h | Completed |
 | 8 | [W9 test report and documentation](./phase-08-week09-test-and-docs.md) | week-09 | 3h | Completed |
 | 9 | [W10 final deliverables](./phase-09-week10-final-deliverables.md) | week-10 | 2h | Skipped (chỉ chạy Task 9.1) |
-| 10 | [Main final extras](./phase-10-main-final-extras.md) | main | 2h | Pending |
+| 10 | [Main final extras](./phase-10-main-final-extras.md) | main | 2h | Completed |
 
 Phases run strictly in order; each depends on the previous one. Phase 2 contains blocking user actions (HiveMQ account and credentials).
 

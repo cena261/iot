@@ -1,7 +1,7 @@
 ---
 phase: 10
 title: "Main final extras"
-status: pending
+status: complete
 priority: P2
 effort: "2h"
 dependencies: [9]
