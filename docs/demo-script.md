@@ -46,4 +46,4 @@ Toàn bộ kịch bản 3–7 đã có sẵn trong scenario E2E: `./scripts/e2e.
 - [ ] Video thấy rõ cả LCD (Wokwi) và dashboard.
 - [ ] Có ít nhất 3 tình huống lỗi (thẻ lạ, quét trùng, IR hết giờ hoặc middleware chết).
 - [ ] Không lộ mật khẩu, token, hay nội dung `.env`.
-- [ ] Đặt link video (Drive/YouTube không công khai) vào `docs/weekly/week-09.md` và `docs/deliverables-checklist.md` (tạo ở tuần 10).
+- [ ] Đặt link video (Drive/YouTube không công khai) vào `docs/weekly/week-09.md`.

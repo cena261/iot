@@ -89,7 +89,7 @@ Làm lần lượt từng mục. Mỗi mục kết thúc bằng dòng **Kiểm t
 
 Cả học kỳ chỉ **một máy (máy demo)** chạy Node-RED kết nối vào cluster HiveMQ chung. Máy khác chỉ được chạy Node-RED khi máy demo đã tắt Node-RED; nếu hai máy cùng chạy sẽ xử lý trùng sự kiện và tranh client id. Từ tuần 5, `scripts/middleware.sh` sẽ từ chối khởi động khi phát hiện một instance khác đang online.
 
-**Kiểm tra thành công:** cả nhóm thống nhất máy demo và ghi tên máy vào `docs/work-log.md` khi file này được tạo.
+**Kiểm tra thành công:** cả nhóm thống nhất một máy demo duy nhất và ghi tên máy đó vào báo cáo tuần của tuần demo.
 
 ## 7. Node-RED (tuần 5)
 

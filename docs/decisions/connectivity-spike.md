@@ -30,7 +30,7 @@ Gói Serverless miễn phí không phân quyền theo topic. Nhóm chấp nhận
 
 WOKWI_CI_MINUTES_MONTH=50
 
-Hạn mức áp dụng cho mỗi tài khoản. Tài khoản thứ nhất đã dùng 34/50 phút. Nhóm đã chuyển sang token của tài khoản thứ hai (còn 50 phút) và đổi tài khoản khi cần.
+Hạn mức áp dụng cho mỗi tài khoản. Tài khoản thứ nhất đã dùng 34/50 phút; tài khoản thứ hai dùng hết còn 17 phút trước Phase 9. Nhóm chuyển sang tài khoản thứ ba (50 phút) và đổi tài khoản khi cần.
 
 ## Ngân sách chạy Wokwi CLI
 
@@ -53,7 +53,7 @@ Quy tắc:
 
 Số phút CI còn lại của tài khoản đang dùng (ước tính; `scripts/e2e.sh` đọc dòng này, từ chối chạy khi không đủ 3 phút cho mỗi lần chạy, và tự trừ sau mỗi lần chạy). Khi đổi sang tài khoản Wokwi khác, cập nhật token trong Keychain và đặt lại số này.
 
-WOKWI_MINUTES_LEFT=17
+WOKWI_MINUTES_LEFT=46
 
 ## Nhật ký chạy Wokwi CLI
 
@@ -86,5 +86,8 @@ WOKWI_MINUTES_LEFT=17
 | 2026-09-22 | hiện tại | `tests/w08-e2e.test.yaml` (`scripts/e2e.sh`, tag `tmp-20260922-125658`, lần 1) | khoảng 100 s | đạt |
 | 2026-09-22 | hiện tại | (nhóm đối chiếu dashboard Wokwi) | — | dòng cũ ghi 12 phút là ước tính thấp; số thật còn **19** phút, đặt lại trước khi chạy tag `w09` |
 | 2026-09-22 | hiện tại | `tests/w08-e2e.test.yaml` (`scripts/e2e.sh`, tag `w09`, lần 1) | khoảng 101 s | đạt (19 − 2 = 17 phút còn lại) |
+| 2026-09-22 | 3 | (đổi tài khoản trước Phase 9) | — | tài khoản 2 còn 17 phút, không đủ cho Phase 9 + Phase 10; nhóm chuyển sang tài khoản thứ ba, token mới lưu trong Keychain, đặt lại 50 phút |
+| 2026-09-22 | hiện tại | `tests/w08-e2e.test.yaml` (`scripts/e2e.sh`, tag `w10`, lần 1) | khoảng 101 s | đạt |
+| 2026-09-22 | hiện tại | `tests/w08-e2e.test.yaml` (`scripts/e2e.sh`, tag `w10`, lần 2) | khoảng 99 s | đạt |
 
 Số phút còn lại hiện tại: xem dòng `WOKWI_MINUTES_LEFT=` ở trên (runner tự cập nhật; các lần chạy thủ công được trừ bằng tay).
