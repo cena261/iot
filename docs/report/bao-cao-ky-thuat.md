@@ -25,10 +25,12 @@ Yêu cầu bắt buộc theo workbook: có mô phỏng chạy được, đủ b�
 
 | Tầng | Công nghệ | Vai trò |
 |---|---|---|
-| 1 – Sensing/Physical | ESP32 DevKit v1, MFRC522, LCD1602 I2C, 2 LED, buzzer, nút Confirm, nút IR (mô phỏng Wokwi) | Đọc thẻ và nút, hiển thị phản hồi |
-| 2 – Network | Wi-Fi `Wokwi-GUEST`, MQTT TLS 8883 qua HiveMQ Cloud Serverless | Truyền hai chiều giữa thiết bị và middleware |
-| 3 – Middleware | Node-RED 4.1.15 trong Docker, logic thuần `checkout-core.cjs` | Product DB, giỏ hàng, 6 rule tự động, tạo đơn, ghi log |
+| 1 – Sensing/Physical | Input: MFRC522, nút IR, nút Confirm · Output: LCD1602 I2C, 2 LED, buzzer (mô phỏng Wokwi) | Cảm nhận input, hiển thị phản hồi |
+| 2 – Network/Connectivity | ESP32 DevKit v1, Wi-Fi `Wokwi-GUEST`, MQTT client qua TLS 8883 | Node điều khiển: đọc input, gửi sự kiện, nhận lệnh, điều khiển output |
+| 3 – Middleware | MQTT broker HiveMQ Cloud Serverless + Node-RED 4.1.15 trong Docker, logic thuần `checkout-core.cjs` | Trung chuyển tin nhắn; Product DB, giỏ hàng, 6 rule tự động, tạo đơn, ghi log |
 | 4 – Application | Node-RED Dashboard 2.0 (bắt buộc đăng nhập) | Hiển thị giỏ, tổng tiền, cảnh báo, hóa đơn; điều khiển từ xa |
+
+Cách xếp tầng theo sheet "Chuẩn kiến trúc 4 tầng" và dòng đề tài 51 trong file Excel của môn học: Tầng 2 là "ESP32 + Wi-Fi + MQTT", Tầng 3 là "MQTT Broker + Middleware/Automation engine". Hướng dẫn đề tài 51 xếp ESP32 ở Tầng 1; nhóm theo Excel vì đó là chuẩn dùng chung khi nghiệm thu.
 
 Sơ đồ chi tiết, sequence uplink/downlink và sơ đồ triển khai: `docs/architecture.md`. Sơ đồ nối dây: `docs/wiring.md`.
 

@@ -10,26 +10,26 @@ flowchart LR
     RFID[MFRC522<br/>đọc UID thẻ]
     IR[Nút IR<br/>mô phỏng cảm biến vật cản]
     BTN[Nút Confirm]
-    ESP[ESP32 DevKit v1<br/>firmware w07]
     LCD[LCD1602 I2C]
     LED[LED xanh / đỏ]
     BUZ[Buzzer]
-    RFID --> ESP
-    IR --> ESP
-    BTN --> ESP
-    ESP --> LCD
-    ESP --> LED
-    ESP --> BUZ
   end
-  subgraph L2[Tầng 2 – Network]
-    MQ[(HiveMQ Cloud Serverless<br/>MQTT TLS 8883)]
+  subgraph L2[Tầng 2 – Network / Connectivity]
+    ESP[ESP32 DevKit v1<br/>firmware w07<br/>Wi-Fi + MQTT client TLS 8883]
   end
   subgraph L3[Tầng 3 – Middleware]
+    MQ[(MQTT Broker<br/>HiveMQ Cloud Serverless)]
     NR[Node-RED 4.1<br/>Product DB, giỏ hàng,<br/>rule R1–R6, log sự kiện]
   end
   subgraph L4[Tầng 4 – Application]
     DASH[Dashboard 2.0<br/>giỏ, tổng tiền, cảnh báo,<br/>hóa đơn, điều khiển từ xa]
   end
+  RFID --> ESP
+  IR --> ESP
+  BTN --> ESP
+  ESP --> LCD
+  ESP --> LED
+  ESP --> BUZ
   ESP -- "rfid / sensor / status (uplink)" --> MQ --> NR
   NR -- "cart / checkout / alert" --> MQ --> DASH
   DASH -- "Thanh toán / Xóa giỏ / Ping / Thử còi (downlink)" --> NR
@@ -38,10 +38,12 @@ flowchart LR
 
 | Tầng | Thành phần | Nguồn trong repo |
 |---|---|---|
-| 1 | ESP32 + MFRC522 + LCD + LED + buzzer + 2 nút (mô phỏng Wokwi) | `firmware/diagram.json`, `firmware/src/` |
-| 2 | HiveMQ Cloud, TLS 8883, 3 credential theo vai trò | `docs/setup-guide.md` mục 3, `docs/mqtt-topics.md` |
-| 3 | Node-RED trong Docker, logic thuần tách riêng | `middleware/`, `docs/node-red-flow.md` |
-| 4 | Node-RED Dashboard 2.0, bắt buộc đăng nhập | `docs/dashboard.md` |
+| 1 – Sensing / Physical | Input: MFRC522, nút IR, nút Confirm · Output: LCD1602, LED xanh/đỏ, buzzer (mô phỏng Wokwi) | `firmware/diagram.json`, `docs/wiring.md` |
+| 2 – Network / Connectivity | ESP32 DevKit v1 làm node điều khiển: Wi-Fi, MQTT client qua TLS 8883, tự kết nối lại, Last Will | `firmware/src/`, `docs/mqtt-topics.md` |
+| 3 – Middleware | MQTT broker HiveMQ Cloud (TLS 8883, 3 credential theo vai trò) + Node-RED trong Docker (Product DB, giỏ hàng, rule, log) | `docs/setup-guide.md` mục 3, `middleware/`, `docs/node-red-flow.md` |
+| 4 – Application | Node-RED Dashboard 2.0, bắt buộc đăng nhập | `docs/dashboard.md` |
+
+Cách xếp tầng theo sheet "Chuẩn kiến trúc 4 tầng" và dòng đề tài 51 trong file Excel của môn học: Tầng 2 là "ESP32 + Wi-Fi + MQTT", Tầng 3 là "MQTT Broker + Middleware/Automation engine". Hướng dẫn đề tài 51 xếp ESP32 ở Tầng 1; nhóm theo Excel vì đó là chuẩn dùng chung khi nghiệm thu.
 
 ## 2. Luồng uplink (quét hàng)
 

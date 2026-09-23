@@ -46,23 +46,30 @@ Hệ thống phải chứng minh đủ bốn tầng IoT (Sensing → Network →
 ```mermaid
 flowchart LR
   subgraph L1[Tầng 1 – Sensing/Physical]
-    RFID[MFRC522] --> ESP[ESP32]
-    IR[IR / PIR] --> ESP
-    BTN[Nút Confirm] --> ESP
-    ESP --> OUT[LCD + LED + buzzer]
+    RFID[MFRC522]
+    IR[IR / PIR]
+    BTN[Nút Confirm]
+    OUT[LCD + LED + buzzer]
   end
-  subgraph L2[Tầng 2 – Network]
-    MQTT[(MQTT broker<br/>HiveMQ Cloud, TLS 8883)]
+  subgraph L2[Tầng 2 – Network/Connectivity]
+    ESP[ESP32<br/>Wi-Fi + MQTT client]
   end
   subgraph L3[Tầng 3 – Middleware]
+    MQTT[(MQTT broker<br/>HiveMQ Cloud, TLS 8883)]
     NR[Node-RED<br/>Product DB, cart, rules, log]
   end
   subgraph L4[Tầng 4 – Application]
     DB[Node-RED Dashboard<br/>cart, total, Checkout, Clear, alert]
   end
+  RFID --> ESP
+  IR --> ESP
+  BTN --> ESP
+  ESP --> OUT
   ESP -- uplink: rfid, sensor, status --> MQTT --> NR --> DB
   DB -- Checkout / Clear --> NR -- downlink: display, command --> MQTT --> ESP
 ```
+
+Xếp tầng theo chuẩn trong file Excel của môn: ESP32 thuộc tầng Network, MQTT broker thuộc tầng Middleware.
 
 Nguyên tắc phân tầng: ESP32 chỉ đọc input, publish sự kiện, nhận lệnh và điều khiển output; tra cứu sản phẩm, giỏ hàng và rule nằm ở Node-RED (từ tuần 5). Ở tuần 2–3, giỏ hàng tạm chạy cục bộ trên ESP32 để có nguyên mẫu mô phỏng.
 
