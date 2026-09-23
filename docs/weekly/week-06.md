@@ -19,24 +19,29 @@ Nhánh: `week-06`. Nhóm N18, đề tài 51.
 
 ```mermaid
 flowchart LR
-  subgraph L1[Tầng 1 – Sensing]
-    ESP[ESP32 Wokwi<br/>RFID, IR, Confirm<br/>LCD, LED, còi]
+  subgraph L1[Tầng 1 – Sensing / Physical]
+    DEV[Mô phỏng Wokwi<br/>RFID, IR, Confirm<br/>LCD, LED, còi]
   end
-  subgraph L2[Tầng 2 – Network]
-    MQ[(HiveMQ Cloud<br/>MQTT TLS 8883)]
+  subgraph L2[Tầng 2 – Network / Connectivity]
+    ESP[ESP32<br/>Wi-Fi + MQTT client TLS 8883]
   end
   subgraph L3[Tầng 3 – Middleware]
+    MQ[(MQTT Broker<br/>HiveMQ Cloud)]
     NR[Node-RED<br/>Product DB, giỏ, rule, log]
   end
   subgraph L4[Tầng 4 – Application]
     UI[Dashboard 2.0<br/>đăng nhập bắt buộc]
   end
+  DEV -- input --> ESP
+  ESP -- output --> DEV
   ESP -- rfid / sensor / status --> MQ --> NR
   NR -- cart / alert / checkout --> MQ --> UI
   UI -- Thanh toán / Xóa giỏ --> NR
   UI -- Ping / Thử còi: command --> MQ
   NR -- display --> MQ --> ESP
 ```
+
+Xếp tầng theo chuẩn trong file Excel của môn: ESP32 thuộc tầng Network, MQTT broker thuộc tầng Middleware.
 
 Chuỗi đã chạy thật trong lần test (log `events.jsonl`, giờ Việt Nam): 21:24:40 `ITEM_ADDED` Coca Cola 10.000 (thiết bị → Node-RED) → 21:24:49 `REMOTE_COMMAND cmd=beep source=dashboard` (dashboard → thiết bị) → 21:24:52 `CART_CLEARED` (dashboard → Node-RED → thiết bị).
 
