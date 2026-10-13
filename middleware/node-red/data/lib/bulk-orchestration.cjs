@@ -1,0 +1,238 @@
+'use strict';
+const core = require('./checkout-core.cjs');
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
+function validateCatalog(catalog,registry,products) {
+  if(!catalog||!registry||!products||Object.keys(catalog).length!==4||Object.keys(registry).length!==5) throw new Error('Invalid catalog structure');
+  for(const [sku,p] of Object.entries(catalog)) if(!/^[A-Z0-9_-]{1,40}$/.test(sku)||!p||Object.keys(p).sort().join(',')!=='name,price'||typeof p.name!=='string'||!p.name.trim()||p.name.length>100||!Number.isSafeInteger(p.price)||p.price<=0||p.price>100000000) throw new Error('Invalid trusted product');
+  for(const [epc,sku] of Object.entries(registry)) if(!core.EPC_PATTERN.test(epc)||!Object.hasOwn(catalog,sku)) throw new Error('Invalid tag registry');
+  for(const [uid,p] of Object.entries(products)) if(!/^[0-9A-F]{8,14}$/.test(uid)||!p||typeof p.name!=='string'||typeof p.sku!=='string'||!Number.isSafeInteger(p.price)||p.price<=0) throw new Error('Invalid legacy product');
+  const targets=Object.values(registry);
+  if(new Set(targets).size!==4||Object.keys(catalog).some(sku=>!targets.includes(sku))||Object.keys(catalog).map(sku=>targets.filter(x=>x===sku).length).sort().join(',')!=='1,1,1,2') throw new Error('Invalid garment multiplicities');
+  return true;
+}
+function commitTransition(states,transition) {
+  const next=transition.state,current=states[next.deviceId];
+  if(transition.baseRevision===undefined||!Number.isSafeInteger(next.revision)||next.revision<0||next.revision>Number.MAX_SAFE_INTEGER-1||!Number.isSafeInteger(next.modeEpoch)||next.modeEpoch<0||next.modeEpoch>Number.MAX_SAFE_INTEGER-1) return false;
+  if(!current||current.deviceId!==next.deviceId||current.revision!==transition.baseRevision||current.modeEpoch!==transition.baseEpoch) return false;
+  if(transition.bootstrapRebase) {
+    if(next.revision!==Math.max(current.revision,transition.floorRevision)+1||next.modeEpoch!==Math.max(current.modeEpoch,transition.floorEpoch)+1||next.acknowledged||Object.keys(next.cart.items).length) return false;
+  } else if(next.revision!==current.revision+1||next.modeEpoch!==current.modeEpoch+(transition.epochChange===true?1:0)) return false;
+  states[next.deviceId]=next;return true;
+}
+function createRuntime(options={}) {
+  const configured=(options.deviceIds||[process.env.DEVICE_ID||'checkout01']).filter(core.isValidDeviceId).slice(0,16);
+  if(!configured.length) throw new Error('No configured device');
+  const allowed=[...new Set(configured)], demo=allowed[0];
+  const dir=options.dataDir||path.resolve(__dirname,'..');
+  let catalog,registry,products,catalogReady=false;
+  try {
+    catalog=JSON.parse(fs.readFileSync(path.join(dir,'catalog.json'),'utf8'));
+    registry=JSON.parse(fs.readFileSync(path.join(dir,'tag-registry.json'),'utf8'));
+    products=JSON.parse(fs.readFileSync(path.join(dir,'products.json'),'utf8'));
+    validateCatalog(catalog,registry,products);catalogReady=true;
+  } catch { /* Fail closed; no partial catalog is ever used. */ }
+  let initialized=false,ready=false,brokerConnected=false,bootstrapped=false,started=Date.now(),floors={},tokens=new Map(),activeBundle=null;
+  const lastSeen={},statusDiagnostics={};
+  const holdMs=Math.min(10000,Math.max(2000,Number(process.env.CHECKOUT_SUCCESS_HOLD_MS)||5000));
+  const limits={idleMs:Math.min(86400,Math.max(30,Number(process.env.CART_IDLE_TIMEOUT_S)||300))*1000};
+  const tokenTtl=120000;
+  const clone=x=>JSON.parse(JSON.stringify(x));
+  function log(deviceId,event,fields={}) {return {deviceId,event,fields};}
+  function wire(deviceId,leaf,payload,retain=false) {return {topic:`smartcheckout/${deviceId}/${leaf}`,payload:JSON.stringify(payload),retain,qos:1};}
+  function projections(s,now) {
+    return [wire(s.deviceId,'mode',{schema:1,deviceId:s.deviceId,mode:s.mode,modeEpoch:s.modeEpoch,revision:s.revision},true),wire(s.deviceId,'session',core.deviceSessionView(s.deviceId,s,now),true),wire(s.deviceId,'cart',core.deviceCartView(s.deviceId,s,now),true)];
+  }
+  function startup(g,now) {
+    const persisted=g.get('deviceStates')||{},states={};
+    for(const deviceId of allowed) {
+      const old=persisted[deviceId];
+      if(old&&(old.revision>=Number.MAX_SAFE_INTEGER-2||old.modeEpoch>=Number.MAX_SAFE_INTEGER-2)) catalogReady=false;
+      // Persisted authority is accepted only with a recognized complete schema.
+      const valid=old?.schema===1&&old.deviceId===deviceId&&Number.isSafeInteger(old.revision)&&old.revision>=0&&Number.isSafeInteger(old.modeEpoch)&&old.modeEpoch>=0&&core.INGESTION_MODES.includes(old.mode)&&Array.isArray(old.processedCheckoutResults)&&old.cart&&core.INVENTORY_STATES.includes(old.cart.state);
+      const s=core.emptyDeviceState(deviceId);
+      if(valid) {s.revision=old.revision;s.modeEpoch=old.modeEpoch;s.mode=old.mode;s.processedCheckoutResults=old.processedCheckoutResults.filter(r=>r&&typeof r.key==='string'&&typeof r.orderId==='string'&&Number.isSafeInteger(r.total)&&r.total>=0).slice(0,100);}
+      s.updatedAt=now;states[deviceId]=s;
+      floors[deviceId]={revision:s.revision,modeEpoch:s.modeEpoch};
+    }
+    g.set('deviceStates',states);g.set('carts',undefined);initialized=true;started=Date.now();
+    return states;
+  }
+  function presentation(s,now) {
+    if(!ready||!catalogReady) return 'SYSTEM_LOADING';
+    if(!s.online) return 'DEVICE_OFFLINE';
+    if(!s.acknowledged) return 'MODE_SYNCING';
+    if(s.receipt&&s.successUntil>Date.parse(now)) return 'SUCCESS';
+    return s.cart.state;
+  }
+  function bundle(g,s,now) {
+    const view=core.deviceCartView(s.deviceId,s,now),state=presentation(s,now);
+    const currentKey=JSON.stringify([s.revision,state,s.modeEpoch,s.session?.sessionId,s.bootId,s.connectionId]);
+    // Reuse valid tokens; rebuild presence/history/revenue on every dispatch.
+    const reuse=activeBundle?.key===currentKey&&activeBundle.until>Date.now()+2000;
+    const issued=reuse?activeBundle.payload.tokens:{};
+    const actions=['restart','set_mode_BULK','set_mode_LEGACY','hard_reset','ping','beep'];
+    if(core.canCheckout(s,now)&&ready) actions.push('checkout');
+    if(!reuse) for(const [token,value] of tokens) if(value.deviceId===s.deviceId) tokens.delete(token);
+    for(const action of reuse?[]:actions) {
+      if(!ready||!catalogReady) continue;
+      const token=crypto.randomBytes(16).toString('hex');
+      tokens.set(token,{action:action.startsWith('set_mode_')?'set_mode':action,targetMode:action.startsWith('set_mode_')?action.slice(9):null,deviceId:s.deviceId,revision:s.revision,epoch:s.modeEpoch,sessionId:s.session?.sessionId||null,bootId:s.bootId,connectionId:s.connectionId,expires:Date.now()+tokenTtl});
+      issued[action]=token;
+    }
+    for(const [token,value] of tokens) if(value.expires<Date.now()) tokens.delete(token);
+    const deviceTokens=[...tokens].filter(([,v])=>v.deviceId===s.deviceId);
+    for(const [token] of deviceTokens.slice(0,Math.max(0,deviceTokens.length-20))) tokens.delete(token);
+    const orders=(g.get('orders')||[]).filter(o=>o.deviceId===s.deviceId);
+    const showItems=!['SYSTEM_LOADING','DEVICE_OFFLINE','MODE_SYNCING'].includes(state);
+    const customer={deviceId:s.deviceId,state,mode:s.mode,items:showItems?view.items:[],total:showItems?view.total:0,totalQty:showItems?view.totalQty:0,canCheckout:view.canCheckout&&ready,canRestart:ready,attentionReason:s.attentionReason,receipt:state==='SUCCESS'?s.receipt:null};
+    const operations={firmware:statusDiagnostics[s.deviceId]?.fw||null,modeAcknowledged:s.acknowledged,tagCount:s.session?.epcs?.length||0,expiresAt:s.session?.readyUntil?new Date(s.session.readyUntil).toISOString():null,lastSeen:lastSeen[s.deviceId]?new Date(lastSeen[s.deviceId]).toISOString():null,health:{MQTT:brokerConnected?'Connected':'Offline',Catalog:catalogReady?'Ready':'Unavailable',Device:s.online?'Online':'Offline'},...core.deviceSessionView(s.deviceId,s,now),state,domainState:s.cart.state,online:s.online,ready:catalogReady&&ready,canCheckout:view.canCheckout,revision:s.revision,items:view.items,total:view.total,totalQty:view.totalQty,revenue:core.revenueToday(orders,now),orders:orders.slice(0,10),alerts:(g.get('bulkAlerts')||[]).filter(a=>a.deviceId===s.deviceId).slice(0,10),history:(g.get('history','memory')||{})[s.deviceId]||[],lastAcceptedSeq:s.lastAcceptedEvent?.seq||null,readyUntil:s.session?.readyUntil||null};
+    const payload={customer,operations,tokens:issued};
+    activeBundle={key:currentKey,until:reuse?activeBundle.until:Date.now()+tokenTtl,payload};return payload;
+  }
+  function authorize(payload,s) {
+    if(!payload||typeof payload!=='object'||Array.isArray(payload)) return null;
+    const allowedKeys=['action','token'];
+    if(Buffer.byteLength(JSON.stringify(payload),'utf8')>256||Object.keys(payload).length!==2||typeof payload.action!=='string'||!/^[0-9a-f]{32}$/.test(payload.token)) return null;
+    if(Object.keys(payload).some(k=>!allowedKeys.includes(k))||typeof payload.token!=='string') return null;
+    const token=tokens.get(payload.token);tokens.delete(payload.token); // consume before validation/dispatch
+    if(!token||token.action!==payload.action||token.expires<Date.now()||token.deviceId!==s.deviceId||token.revision!==s.revision||token.epoch!==s.modeEpoch||token.sessionId!==(s.session?.sessionId||null)||token.bootId!==s.bootId||token.connectionId!==s.connectionId) return null;
+    const commandId=`UI-${crypto.randomBytes(12).toString('hex')}`;
+    if(['ping','beep'].includes(payload.action)) return {action:payload.action,commandId};
+    const command={action:payload.action,commandId,expectedRevision:token.revision,expectedEpoch:token.epoch};
+    if(payload.action==='set_mode') command.mode=token.targetMode;
+    else command.sessionId=token.sessionId;
+    if(payload.action==='checkout') {command.bootId=token.bootId;command.connectionId=token.connectionId;}
+    return core.validateInternalAction(command)?command:null;
+  }
+  function dispatch(msg,g) {
+    const now=new Date().toISOString(),mqtt=[],orders=[],logs=[],expiredNow=new Set();
+    let states=initialized?(g.get('deviceStates')||{}):startup(g,now);
+    function apply(t) {
+      // Reload canonical map at commit rather than trusting producer snapshots.
+      const latest=g.get('deviceStates')||{};
+      if(!commitTransition(latest,t)) return false;
+      states=latest;g.set('deviceStates',latest);activeBundle=null;
+      const s=t.state;mqtt.push(...projections(s,now));
+      if(t.display) {
+        const previousSession=t.previousSession||null;
+        mqtt.push(wire(s.deviceId,'display',{...t.display,line1:String(t.display.line1).slice(0,16),line2:String(t.display.line2).slice(0,16),bootId:s.bootId,connectionId:s.connectionId,modeEpoch:s.modeEpoch,sessionId:s.session?.sessionId||previousSession,revision:s.revision}));
+      }
+      if(t.alert) {
+        mqtt.push(wire(s.deviceId,'alert',{...t.alert,deviceId:s.deviceId,ts:now}));
+        g.set('bulkAlerts',[{...t.alert,deviceId:s.deviceId,ts:now},...(g.get('bulkAlerts')||[])].slice(0,100));
+      }
+      logs.push(log(s.deviceId,t.result,{revision:s.revision,modeEpoch:s.modeEpoch,sessionId:s.session?.sessionId||null}));
+      if(t.order) {
+        if(t.orderSeq) g.set('orderSeq',t.orderSeq);
+        const history=g.get('orders')||[];
+        if(!history.some(o=>o.orderId===t.order.orderId)) {
+          g.set('orders',core.appendOrder(history,t.order));
+          // Claim before emitting. The documented async filesystem crash window remains.
+          const claims=g.get('receiptAttempts')||{};
+          if(!claims[t.order.orderId]) {
+            claims[t.order.orderId]={at:now};
+            const entries=Object.entries(claims).slice(-100);g.set('receiptAttempts',Object.fromEntries(entries));
+            orders.push({payload:t.order,deviceId:s.deviceId});
+          }
+          mqtt.push(wire(s.deviceId,'checkout',t.order));
+        }
+      }
+      return true;
+    }
+    if(ready) for(const deviceId of allowed) {const s=states[deviceId],t=core.expireDeviceState(s,now,limits);t.previousSession=s.session?.sessionId||null;if(t.baseRevision!==undefined&&apply(t)) expiredNow.add(deviceId);}
+    if(msg.brokerState) {
+      const connected=msg.brokerState.fill==='green';
+      if(connected&&!brokerConnected) {started=Date.now();activeBundle=null;}
+      if(!connected&&brokerConnected) {
+        ready=false;tokens.clear();activeBundle=null;
+        for(const deviceId of allowed) {
+          const s=states[deviceId];if(s.online||s.acknowledged) apply(core.abortDisconnectedSession(s,now));
+        }
+      }
+      brokerConnected=connected;
+      if(connected&&bootstrapped) {
+        ready=true;
+        for(const deviceId of allowed) mqtt.push(...projections(states[deviceId],now),wire(deviceId,'command',{cmd:'ping'}));
+      }
+    }
+    if(typeof msg.topic==='string' &&msg.topic.startsWith('smartcheckout/')) {
+      const parts=msg.topic.split('/'),deviceId=parts[1],leaf=parts[2];
+      if(parts.length!==3||!allowed.includes(deviceId)) return [null,null,null,null];
+      const parsed=core.parseEventPayload(msg.payload);
+      if(!parsed.ok) logs.push(log(deviceId,'REJECTED',{reason:parsed.reason}));
+      else if(['mode','session','cart'].includes(leaf)) {
+        const p=parsed.payload;
+        if(!ready&&msg.retain===true&&(p.revision>=Number.MAX_SAFE_INTEGER-2||p.modeEpoch>=Number.MAX_SAFE_INTEGER-2)) catalogReady=false;
+        if(!ready&&msg.retain===true&&p.schema===1&&p.deviceId===deviceId&&Number.isSafeInteger(p.revision)&&p.revision>=0&&p.revision<Number.MAX_SAFE_INTEGER&&Number.isSafeInteger(p.modeEpoch)&&p.modeEpoch>=0&&p.modeEpoch<Number.MAX_SAFE_INTEGER) {
+          floors[deviceId].revision=Math.max(floors[deviceId].revision,p.revision);floors[deviceId].modeEpoch=Math.max(floors[deviceId].modeEpoch,p.modeEpoch);
+        }
+      } else if(ready&&catalogReady) {
+        const p=parsed.payload,check=core.validateEvent(msg.topic,p,allowed),s=states[deviceId];
+        if(!check.ok||msg.retain&&!(leaf==='status'&&p.online===false)) logs.push(log(deviceId,'REJECTED',{reason:check.reason||'retained'}));
+        else {
+          let t;
+          if(leaf==='status') {
+            if(p.online===true&&!msg.retain&&p.mode===s.mode&&p.modeEpoch===s.modeEpoch) {lastSeen[deviceId]=Date.now();statusDiagnostics[deviceId]={fw:p.fw,bootId:p.bootId,connectionId:p.connectionId};}
+            t=core.acknowledgeDeviceStatus(s,p,{retained:msg.retain===true&&p.online!==false},now);
+            if(p.online===true&&t.result==='MODE_MISMATCH') mqtt.push(...projections(s,now),wire(deviceId,'command',{cmd:'ping'}));
+          } else if(leaf==='inventory') t=core.applyInventoryCycle(s,p,registry,catalog,now);
+          else if(leaf==='rfid') {t=core.applyLegacyScanToState(s,p,products,now,limits);if(t.baseRevision!==undefined) delete t.state.tagDeadline;}
+          else if(leaf==='sensor'&&p.type==='button') {
+            const seq=core.nextOrderId(g.get('orderSeq'),new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Ho_Chi_Minh',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(now)).replaceAll('-',''));
+            t=core.applyDeviceCheckout(s,p,seq.orderId,now);if(expiredNow.has(s.deviceId)&&t.result==='SESSION_EXPIRED') {delete t.display;delete t.alert;}if(t.order) {t.orderSeq=seq.seqState;t.state.successUntil=Date.parse(now)+holdMs;}
+          } else if(leaf==='sensor'&&s.mode==='LEGACY') {
+            const kind=core.classifyDeviceEvent(s,p);
+            if(kind==='NEW') {
+              const next=clone(s);next.revision++;next.lastAcceptedEvent={bootId:p.bootId,seq:p.seq,fingerprint:JSON.stringify(Object.fromEntries(Object.keys(p).sort().map(k=>[k,p[k]])))};
+              if(p.value===1&&!core.tagReadRecently(s.cart,p.ms)) next.tagDeadline=Date.now()+5000;
+              t={state:next,baseRevision:s.revision,baseEpoch:s.modeEpoch,result:'SENSOR'};
+            }
+          }
+          if(t) {t.previousSession=s.session?.sessionId||p.sessionId||null;if(t.baseRevision!==undefined) apply(t);else if(!['PING','REPLAY','NOOP'].includes(t.result)) logs.push(log(deviceId,'REJECTED',{reason:t.result}));}
+        }
+      }
+    } else if(msg.actionInput===true&&ready&&catalogReady) {
+      const s=states[demo],p=authorize(msg.payload,s);
+      activeBundle=null;
+      if(!p) logs.push(log(demo,'ACTION_REJECTED',{reason:'invalid-or-stale-token'}));
+      else if(['ping','beep'].includes(p.action)) mqtt.push(wire(demo,'command',{cmd:p.action}));
+      else {
+        let t;
+        if(p.action==='set_mode') t=core.setIngestionMode(s,p,now);
+        else if(p.action==='hard_reset') t=core.hardResetDeviceState(s,p,now);
+        else if(p.action==='restart') t=core.restartCustomerSession(s,p,now);
+        else if(p.action==='checkout') {
+          const seq=core.nextOrderId(g.get('orderSeq'),new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Ho_Chi_Minh',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(now)).replaceAll('-',''));
+          t=core.applyDeviceCheckout(s,p,seq.orderId,now);if(expiredNow.has(s.deviceId)&&t.result==='SESSION_EXPIRED') {delete t.display;delete t.alert;}if(t.order) {t.orderSeq=seq.seqState;t.state.successUntil=Date.parse(now)+holdMs;}
+        }
+        if(t) {t.previousSession=s.session?.sessionId||null;if(t.baseRevision!==undefined) apply(t);}
+      }
+    }
+    if(msg.tick===true) {
+      if(!ready&&!bootstrapped&&brokerConnected&&catalogReady&&Date.now()-started>=2000) {
+        for(const deviceId of allowed) {
+          const s=states[deviceId],next=core.emptyDeviceState(deviceId),floor=floors[deviceId];
+          next.mode=s.mode;next.revision=Math.max(s.revision,floor.revision)+1;next.modeEpoch=Math.max(s.modeEpoch,floor.modeEpoch)+1;next.processedCheckoutResults=s.processedCheckoutResults;next.updatedAt=now;
+          apply({state:next,baseRevision:s.revision,baseEpoch:s.modeEpoch,floorRevision:floor.revision,floorEpoch:floor.modeEpoch,bootstrapRebase:true,result:'BOOTSTRAP_REBASE'});
+          mqtt.push(wire(deviceId,'command',{cmd:'ping'}));
+        }
+        ready=true;bootstrapped=true;activeBundle=null;
+      }
+      if(ready) for(const deviceId of allowed) {
+        if(states[deviceId].online&&lastSeen[deviceId]&&Date.now()-lastSeen[deviceId]>45000) apply(core.abortDisconnectedSession(states[deviceId],now));
+        const s=states[deviceId],t=core.expireDeviceState(s,now,limits);t.previousSession=s.session?.sessionId||null;
+        if(t.baseRevision!==undefined) apply(t);
+        const current=states[deviceId];
+        if(current.mode==='LEGACY'&&current.tagDeadline&&Date.now()>current.tagDeadline) {
+          const next=clone(current);delete next.tagDeadline;next.revision++;
+          apply({state:next,baseRevision:current.revision,baseEpoch:current.modeEpoch,result:'TAG_TIMEOUT',display:core.tagTimeoutDisplay(),alert:{code:'TAG_TIMEOUT',severity:'warning',message:'Tag not found'}});
+        }
+      }
+    }
+    return [mqtt.length?mqtt:null,orders.length?orders:null,{payload:bundle(g,states[demo],now)},logs.length?logs:null];
+  }
+  return {dispatch};
+}
+module.exports={validateCatalog,commitTransition,createRuntime};

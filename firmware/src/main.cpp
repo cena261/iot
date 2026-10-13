@@ -47,6 +47,27 @@ uint32_t inputSequence = 0;
 bool responsePending = false;
 uint32_t responseDeadline = 0;
 const char *responseAfter = "";
+const char *const BASKET_EPCS[] = {
+ "E2000017221101441890A001", "E2000017221101441890A002",
+ "E2000017221101441890A003", "E2000017221101441890A004",
+ "E2000017221101441890A005", "E2000017221101441890A006"
+};
+bool selected[6] = {};
+const char *captured[6] = {};
+size_t capturedCount = 0;
+char inventorySession[32] = {};
+char readySession[32] = {};
+bool cyclePending = false;
+uint32_t cycleDueAt = 0;
+uint64_t capturedEpoch = 0;
+uint64_t lastDisplayRevision = 0;
+void cancelInventory() {
+  cyclePending = false; inventorySession[0] = 0; readySession[0] = 0;
+  responsePending = false; mqttLink.setSession("");
+}
+void resetMqttGeneration() {cancelInventory();lastDisplayRevision=0;}
+void handleMqttMode(const ModeMessage &) { resetMqttGeneration(); }
+
 
 void printPaddedLine(const char *text, uint8_t row) {
   lcd.setCursor(0, row);
@@ -63,7 +84,7 @@ void showReady() {
   remoteDisplayActive = false;  // a local screen replaces any remote hold
   localScreenActive = false;
   printPaddedLine("SMART CHECKOUT", 0);
-  printPaddedLine("SCAN ITEM", 1);
+  printPaddedLine(mqttLink.bulk() ? "PLACE BASKET" : "SCAN ITEM", 1);
 }
 
 // Device-side message (offline, no response); returns to READY on its own.
@@ -134,7 +155,27 @@ void handleMqttCommand(const char *command) {
 }
 
 void handleMqttDisplay(const DisplayMessage &message) {
-  responsePending = false;  // the middleware answered
+  if(message.revision <= lastDisplayRevision) return;
+  const bool bulk = mqttLink.bulk();
+  if (bulk) {
+    if (message.modeEpoch != mqttLink.epoch() || !inventorySession[0] ||
+        strcmp(message.sessionId,inventorySession)) return;
+    lastDisplayRevision=message.revision;
+    if (strcmp(message.type,"BASKET_READY") == 0) {
+      strlcpy(readySession,inventorySession,sizeof(readySession));
+      mqttLink.setSession(readySession);
+    } else if (strcmp(message.type,"CHECKOUT_OK") == 0 ||
+               strcmp(message.type,"INVENTORY_ERROR") == 0 ||
+               strcmp(message.type,"EMPTY_BASKET") == 0 ||
+               strcmp(message.type,"SESSION_EXPIRED") == 0 ||
+               strcmp(message.type,"CART_CLEARED") == 0) {
+      readySession[0] = 0; inventorySession[0] = 0; mqttLink.setSession("");
+    }
+    // The cycle-1 acknowledgement cannot satisfy the cycle-2 watchdog.
+    if (strcmp(message.type,"INVENTORY_START") == 0) return;
+  }
+  lastDisplayRevision=message.revision;
+  responsePending = false;  // the correlated middleware response
   localScreenActive = false;
   printPaddedLine(message.line1, 0);
   printPaddedLine(message.line2, 1);
@@ -149,8 +190,8 @@ void handleMqttDisplay(const DisplayMessage &message) {
     feedbackActive = false;
     buzzerActive = false;
   }
-  Serial.printf("RX|display|type=%s|line1=%s|line2=%s|ms=%lu|\n",
-                message.type, message.line1, message.line2,
+  Serial.printf("RX|display|type=%s|line1=%s|line2=%s|session=%s|epoch=%llu|order=%s|revision=%llu|ms=%lu|\n",
+                message.type, message.line1, message.line2, message.sessionId, message.modeEpoch,message.orderId,message.revision,
                 static_cast<unsigned long>(millis()));
 }
 
@@ -254,9 +295,17 @@ bool readIrChange(int &value) {
   return true;
 }
 
+uint32_t nextInputSequence() {
+  if (inputSequence == UINT32_MAX) {
+    showLocalMessage("RESTART DEVICE","SEQ EXHAUSTED",3000);
+    Serial.println("INPUT_REJECTED|reason=sequence-exhausted|"); return 0;
+  }
+  return inputSequence+1;
+}
 void publishIrChange(int value) {
   const uint32_t inputMs = millis();
-  const uint32_t sequence = inputSequence + 1;
+  const uint32_t sequence = nextInputSequence();
+  if(sequence==0) return;
   if (!mqttLink.publishSensor("ir", value, sequence, inputMs)) return;
   inputSequence = sequence;
   Serial.printf("TX|sensor|type=ir|value=%d|seq=%lu|ms=%lu|\n", value,
@@ -265,14 +314,20 @@ void publishIrChange(int value) {
 }
 
 void publishConfirm() {
+  if (!mqttLink.synchronized()) { rejectOffline("CONFIRM"); return; }
+  if (mqttLink.bulk() && !readySession[0]) {
+    Serial.println("CONFIRM_REJECTED|reason=no-ready-session|"); return;
+  }
   const uint32_t inputMs = millis();
-  const uint32_t sequence = inputSequence + 1;
+  const uint32_t sequence = nextInputSequence();
+  if(sequence==0) return;
   if (!mqttLink.publishSensor("button", "confirm", sequence, inputMs)) {
     rejectOffline("CONFIRM");
     return;
   }
   inputSequence = sequence;
   expectResponse("button");
+  readySession[0] = 0; mqttLink.setSession("");
   Serial.printf(
       "TX|sensor|type=button|value=confirm|seq=%lu|ms=%lu|\n",
       static_cast<unsigned long>(sequence),
@@ -282,12 +337,17 @@ void publishConfirm() {
 // Reads a tag, normalises the UID and publishes it. The middleware decides
 // what the scan means; the device only shows the answer.
 void readRfid() {
+  if (mqttLink.bulk()) return;
   if (!rfid.PICC_IsNewCardPresent() || !rfid.PICC_ReadCardSerial()) return;
+  if (!mqttLink.synchronized()) {
+    rejectOffline("SCAN");rfid.PICC_HaltA();rfid.PCD_StopCrypto1();return;
+  }
   char uid[MAX_UID_LENGTH + 1];
   normalizeUid(rfid.uid, uid, sizeof(uid));
   canonicalizeWokwiUid(uid, sizeof(uid));
   const uint32_t inputMs = millis();
-  const uint32_t sequence = inputSequence + 1;
+  const uint32_t sequence = nextInputSequence();
+  if(sequence==0) {rfid.PICC_HaltA();rfid.PCD_StopCrypto1();return;}
   if (mqttLink.publishRfid(uid, sequence, inputMs)) {
     inputSequence = sequence;
     expectResponse("rfid");
@@ -300,6 +360,55 @@ void readRfid() {
   rfid.PICC_HaltA();
   rfid.PCD_StopCrypto1();
 }
+
+void readSelectors() {
+  static bool raw[6] = {HIGH,HIGH,HIGH,HIGH,HIGH,HIGH};
+  static bool stable[6] = {HIGH,HIGH,HIGH,HIGH,HIGH,HIGH};
+  static uint32_t changed[6] = {};
+  for (size_t i=0;i<6;++i) {
+    bool current=digitalRead(AppConfig::TAG_SELECTOR_PINS[i]);
+    if(current!=raw[i]) {raw[i]=current;changed[i]=millis();}
+    if(raw[i]==stable[i] || millis()-changed[i]<BUTTON_DEBOUNCE_MS) continue;
+    bool wasPressed=stable[i]==LOW;stable[i]=raw[i];
+    if(!wasPressed || stable[i]!=HIGH) continue;
+    selected[i]=!selected[i];size_t count=0;
+    for(bool member:selected) if(member) ++count;
+    Serial.printf("SELECTOR|tag=%u|selected=%u|count=%u|\n",unsigned(i+1),unsigned(selected[i]),unsigned(count));
+    char line1[17],line2[17];
+    snprintf(line1,sizeof(line1),"TAG %u %s",unsigned(i+1),selected[i]?"ON":"OFF");
+    snprintf(line2,sizeof(line2),"SELECTED %u",unsigned(count));
+    showLocalMessage(line1,line2,1500);
+  }
+}
+void startInventorySession() {
+  cancelInventory();
+  if (!mqttLink.synchronized()) { rejectOffline("BASKET"); return; }
+  if(inputSequence>=UINT32_MAX-1) {showLocalMessage("RESTART DEVICE","SEQ EXHAUSTED",3000);return;}
+  uint32_t sequence=nextInputSequence();
+  if(sequence==0) return;
+  snprintf(inventorySession,sizeof(inventorySession),"INV-%s-%08lX",mqttLink.bootId(),static_cast<unsigned long>(sequence));
+  capturedCount=0;
+  for(size_t i=0;i<6;++i) if(selected[i]) captured[capturedCount++]=BASKET_EPCS[i];
+  capturedEpoch=mqttLink.epoch();
+  if(!mqttLink.publishInventory(inventorySession,1,captured,capturedCount,sequence,millis())) {
+    cancelInventory();rejectOffline("BASKET");return;
+  }
+  inputSequence=sequence;cyclePending=true;cycleDueAt=millis()+AppConfig::INVENTORY_CYCLE_GAP_MS;
+  Serial.printf("TX|inventory|session=%s|conn=%s|cycle=1|count=%u|seq=%lu|ms=%lu|\n",inventorySession,mqttLink.connectionId(),unsigned(capturedCount),static_cast<unsigned long>(sequence),static_cast<unsigned long>(millis()));
+  showLocalMessage("READING BASKET","PLEASE WAIT",1000);
+}
+void updateInventorySession() {
+  if(!cyclePending || static_cast<int32_t>(millis()-cycleDueAt)<0) return;
+  cyclePending=false;
+  uint32_t sequence=nextInputSequence();
+  if(sequence==0) {cancelInventory();return;}
+  if(!mqttLink.synchronized() || capturedEpoch!=mqttLink.epoch() || sequence==0 ||
+     !mqttLink.publishInventory(inventorySession,2,captured,capturedCount,sequence,millis())) {
+    cancelInventory();rejectOffline("BASKET");return;
+  }
+  inputSequence=sequence;expectResponse("inventory");
+  Serial.printf("TX|inventory|session=%s|conn=%s|cycle=2|count=%u|seq=%lu|ms=%lu|\n",inventorySession,mqttLink.connectionId(),unsigned(capturedCount),static_cast<unsigned long>(sequence),static_cast<unsigned long>(millis()));
+}
 }  // namespace
 
 void setup() {
@@ -310,6 +419,7 @@ void setup() {
   pinMode(RED_LED_PIN, OUTPUT);
   pinMode(CONFIRM_BUTTON_PIN, INPUT_PULLUP);
   pinMode(IR_SENSOR_PIN, INPUT_PULLUP);
+  for(uint8_t pin:AppConfig::TAG_SELECTOR_PINS) pinMode(pin,INPUT_PULLUP);
   digitalWrite(GREEN_LED_PIN, LOW);
   digitalWrite(RED_LED_PIN, LOW);
   ledcSetup(BUZZER_CHANNEL, 1000, 8);
@@ -320,7 +430,7 @@ void setup() {
   lcd.backlight();
   showReady();
   Serial.println("READY");
-  mqttLink.begin(handleMqttCommand, handleMqttDisplay);
+  mqttLink.begin(handleMqttCommand, handleMqttDisplay, handleMqttMode, resetMqttGeneration);
 }
 
 void loop() {
@@ -328,8 +438,13 @@ void loop() {
   updateFeedback();
   updateScreens();
   updateResponseTimer();
+  readSelectors();
+  updateInventorySession();
   readRfid();
   int irValue = 0;
-  if (readIrChange(irValue)) publishIrChange(irValue);
+  if (readIrChange(irValue)) {
+    if (mqttLink.bulk()) { if(irValue==1) startInventorySession(); }
+    else if(mqttLink.synchronized()) publishIrChange(irValue);
+  }
   if (readConfirmPress()) publishConfirm();
 }

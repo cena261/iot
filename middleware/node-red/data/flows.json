@@ -1,2031 +1,783 @@
 [
-    {
-        "id": "tab_ingest",
-        "type": "tab",
-        "label": "Ingest",
-        "disabled": false,
-        "info": "MQTT inputs from devices and the dashboard, validation and routing."
-    },
-    {
-        "id": "tab_logic",
-        "type": "tab",
-        "label": "Checkout logic",
-        "disabled": false,
-        "info": "Product DB, carts, duplicate/unknown rules, checkout and downlink."
-    },
-    {
-        "id": "tab_logging",
-        "type": "tab",
-        "label": "Logging",
-        "disabled": false,
-        "info": "Event log: /data/logs/events.jsonl and global.history (memory, last 50 per device)."
-    },
-    {
-        "id": "cfg_hivemq_tls",
-        "type": "tls-config",
-        "name": "HiveMQ TLS",
-        "cert": "",
-        "key": "",
-        "ca": "",
-        "certname": "",
-        "keyname": "",
-        "caname": "",
-        "servername": "",
-        "verifyservercert": true,
-        "alpnprotocol": ""
-    },
-    {
-        "id": "cfg_hivemq",
-        "type": "mqtt-broker",
-        "name": "HiveMQ Cloud",
-        "broker": "${HIVEMQ_HOST}",
-        "port": "8883",
-        "tls": "cfg_hivemq_tls",
-        "clientid": "${NODE_RED_CLIENT_ID}",
-        "autoConnect": true,
-        "usetls": true,
-        "protocolVersion": "4",
-        "keepalive": "30",
-        "cleansession": true,
-        "autoUnsubscribe": true,
-        "birthTopic": "",
-        "birthQos": "0",
-        "birthRetain": "false",
-        "birthPayload": "",
-        "birthMsg": {},
-        "closeTopic": "smartcheckout/sys/middleware/status",
-        "closeQos": "1",
-        "closeRetain": "true",
-        "closePayload": "{\"online\":false}",
-        "closeMsg": {},
-        "willTopic": "smartcheckout/sys/middleware/status",
-        "willQos": "1",
-        "willRetain": "true",
-        "willPayload": "{\"online\":false}",
-        "willMsg": {},
-        "userProps": "",
-        "sessionExpiry": ""
-    },
-    {
-        "id": "fn_validate",
-        "type": "function",
-        "z": "tab_ingest",
-        "name": "validate + route",
-        "func": "// Parse and validate one event, then route it.\n// Outputs: 1 scan, 2 checkout request, 3 clear request, 4 log, 5 IR detected (tag timer).\nconst core = global.get('checkoutCore');\n// A retained event would be replayed on every reconnect, so it is never processed.\nif (msg.retain) {\n    return [null, null, null, { deviceId: 'unknown', event: 'REJECTED', fields: { topic: msg.topic, reason: 'retained' } }, null];\n}\nlet payload = null;\ntry {\n    payload = JSON.parse(msg.payload);\n} catch (err) {\n    payload = null;\n}\nconst check = core.validateEvent(msg.topic, payload);\nif (!check.ok) {\n    return [null, null, null, { deviceId: check.deviceId || 'unknown', event: 'REJECTED', fields: { topic: msg.topic, reason: check.reason } }, null];\n}\nconst event = { deviceId: check.deviceId, leaf: check.leaf, payload };\nif (check.leaf === 'rfid') return [event, null, null, null, null];\nif (check.leaf === 'sensor' && payload.type === 'button' && payload.value === 'confirm') return [null, event, null, null, null];\nif (check.leaf === 'request' && payload.action === 'checkout') return [null, event, null, null, null];\nif (check.leaf === 'request' && payload.action === 'clear') return [null, null, event, null, null];\n// IR events are logged; IR = 1 (item in the scan zone) also starts the tag timer (R4).\nconst irLog = { deviceId: check.deviceId, event: 'SENSOR', fields: { type: payload.type, value: payload.value, ms: payload.ms } };\nconst irStart = payload.type === 'ir' && payload.value === 1 ? event : null;\nreturn [null, null, null, irLog, irStart];\n",
-        "outputs": 5,
-        "timeout": 0,
-        "noerr": 0,
-        "initialize": "",
-        "finalize": "",
-        "libs": [],
-        "x": 430,
-        "y": 120,
-        "wires": [
-            [
-                "lo_scan"
-            ],
-            [
-                "lo_checkout"
-            ],
-            [
-                "lo_clear"
-            ],
-            [
-                "lo_log_ingest"
-            ],
-            [
-                "lo_ir"
-            ]
-        ],
-        "info": ""
-    },
-    {
-        "id": "lo_ir",
-        "type": "link out",
-        "z": "tab_ingest",
-        "name": "ir-detected",
-        "mode": "link",
-        "links": [
-            "li_ir"
-        ],
-        "x": 665,
-        "y": 230,
-        "wires": []
-    },
-    {
-        "id": "in_rfid",
-        "type": "mqtt in",
-        "z": "tab_ingest",
-        "name": "",
-        "topic": "smartcheckout/+/rfid",
-        "qos": "1",
-        "datatype": "utf8",
-        "broker": "cfg_hivemq",
-        "nl": false,
-        "rap": true,
-        "rh": 0,
-        "inputs": 0,
-        "x": 160,
-        "y": 80,
-        "wires": [
-            [
-                "fn_validate"
-            ]
-        ]
-    },
-    {
-        "id": "in_sensor",
-        "type": "mqtt in",
-        "z": "tab_ingest",
-        "name": "",
-        "topic": "smartcheckout/+/sensor",
-        "qos": "1",
-        "datatype": "utf8",
-        "broker": "cfg_hivemq",
-        "nl": false,
-        "rap": true,
-        "rh": 0,
-        "inputs": 0,
-        "x": 160,
-        "y": 120,
-        "wires": [
-            [
-                "fn_validate"
-            ]
-        ]
-    },
-    {
-        "id": "in_request",
-        "type": "mqtt in",
-        "z": "tab_ingest",
-        "name": "",
-        "topic": "smartcheckout/+/request",
-        "qos": "1",
-        "datatype": "utf8",
-        "broker": "cfg_hivemq",
-        "nl": false,
-        "rap": true,
-        "rh": 0,
-        "inputs": 0,
-        "x": 160,
-        "y": 160,
-        "wires": [
-            [
-                "fn_validate"
-            ]
-        ]
-    },
-    {
-        "id": "lo_scan",
-        "type": "link out",
-        "z": "tab_ingest",
-        "name": "scan",
-        "mode": "link",
-        "links": [
-            "li_scan"
-        ],
-        "x": 665,
-        "y": 80,
-        "wires": []
-    },
-    {
-        "id": "lo_checkout",
-        "type": "link out",
-        "z": "tab_ingest",
-        "name": "checkout-request",
-        "mode": "link",
-        "links": [
-            "li_checkout"
-        ],
-        "x": 665,
-        "y": 120,
-        "wires": []
-    },
-    {
-        "id": "lo_clear",
-        "type": "link out",
-        "z": "tab_ingest",
-        "name": "clear-request",
-        "mode": "link",
-        "links": [
-            "li_clear"
-        ],
-        "x": 665,
-        "y": 160,
-        "wires": []
-    },
-    {
-        "id": "lo_log_ingest",
-        "type": "link out",
-        "z": "tab_ingest",
-        "name": "log",
-        "mode": "link",
-        "links": [
-            "li_log"
-        ],
-        "x": 665,
-        "y": 200,
-        "wires": []
-    },
-    {
-        "id": "in_status",
-        "type": "mqtt in",
-        "z": "tab_ingest",
-        "name": "",
-        "topic": "smartcheckout/+/status",
-        "qos": "1",
-        "datatype": "utf8",
-        "broker": "cfg_hivemq",
-        "nl": false,
-        "rap": true,
-        "rh": 0,
-        "inputs": 0,
-        "x": 160,
-        "y": 260,
-        "wires": [
-            [
-                "fn_device_status"
-            ]
-        ]
-    },
-    {
-        "id": "fn_device_status",
-        "type": "function",
-        "z": "tab_ingest",
-        "name": "device online/offline (R5)",
-        "func": "// R5: device online/offline from the status topic and its LWT.\n// Outputs: 1 MQTT alert, 2 log.\nconst core = global.get('checkoutCore');\nlet payload;\ntry {\n    payload = JSON.parse(msg.payload);\n} catch (err) {\n    return null;\n}\nconst deviceId = msg.topic.split('/')[1];\nif (!core.isValidDeviceId(deviceId) || !payload || typeof payload.online !== 'boolean') return null;\nconst online = global.get('deviceOnline', 'memory') || {};\nconst prevOnline = online[deviceId];\n// Retained messages (replayed when Node-RED reconnects) only update state.\nconst event = core.deviceStatusEvent(prevOnline, payload, msg.retain === true);\nonline[deviceId] = payload.online;\nglobal.set('deviceOnline', online, 'memory');\n\n// Old duplicate-scan timestamps are dropped when the device's millis() may\n// have restarted (see scanClockRestarted).\nlet rebooted = false;\nif (payload.online && !msg.retain) {\n    const uptimes = global.get('deviceUptime', 'memory') || {};\n    rebooted = core.scanClockRestarted(prevOnline, uptimes[deviceId], payload);\n    if (Number.isInteger(payload.uptimeS)) uptimes[deviceId] = payload.uptimeS;\n    global.set('deviceUptime', uptimes, 'memory');\n    const carts = global.get('carts') || {};\n    if (rebooted && carts[deviceId]) {\n        carts[deviceId].lastScan = {};\n        global.set('carts', carts);\n    }\n}\nif (!event && !rebooted) return null;\nconst alert = event === 'DEVICE_OFFLINE'\n    ? {\n        topic: 'smartcheckout/' + deviceId + '/alert',\n        payload: { deviceId, code: 'DEVICE_OFFLINE', severity: 'warning', message: 'Device went offline', ts: new Date().toISOString() },\n        qos: 1,\n        retain: false,\n    }\n    : null;\nreturn [alert, { deviceId, event: event || 'DEVICE_REBOOTED', fields: { scanTimestampsReset: rebooted } }];\n",
-        "outputs": 2,
-        "timeout": 0,
-        "noerr": 0,
-        "initialize": "",
-        "finalize": "",
-        "libs": [],
-        "x": 430,
-        "y": 260,
-        "wires": [
-            [
-                "out_ingest_alert"
-            ],
-            [
-                "lo_log_status"
-            ]
-        ],
-        "info": ""
-    },
-    {
-        "id": "out_ingest_alert",
-        "type": "mqtt out",
-        "z": "tab_ingest",
-        "name": "alert",
-        "topic": "",
-        "qos": "",
-        "retain": "",
-        "respTopic": "",
-        "contentType": "",
-        "userProps": "",
-        "correl": "",
-        "expiry": "",
-        "broker": "cfg_hivemq",
-        "x": 680,
-        "y": 300,
-        "wires": []
-    },
-    {
-        "id": "lo_log_status",
-        "type": "link out",
-        "z": "tab_ingest",
-        "name": "log",
-        "mode": "link",
-        "links": [
-            "li_log"
-        ],
-        "x": 665,
-        "y": 260,
-        "wires": []
-    },
-    {
-        "id": "inj_products",
-        "type": "inject",
-        "z": "tab_logic",
-        "name": "load Product DB",
-        "props": [
-            {
-                "p": "payload"
-            }
-        ],
-        "repeat": "",
-        "crontab": "",
-        "once": true,
-        "onceDelay": "0.5",
-        "topic": "",
-        "payload": "",
-        "payloadType": "date",
-        "x": 160,
-        "y": 60,
-        "wires": [
-            [
-                "file_products"
-            ]
-        ]
-    },
-    {
-        "id": "file_products",
-        "type": "file in",
-        "z": "tab_logic",
-        "name": "products.json",
-        "filename": "/data/products.json",
-        "filenameType": "str",
-        "format": "utf8",
-        "chunk": false,
-        "sendError": false,
-        "encoding": "utf8",
-        "allProps": false,
-        "x": 360,
-        "y": 60,
-        "wires": [
-            [
-                "json_products"
-            ]
-        ]
-    },
-    {
-        "id": "json_products",
-        "type": "json",
-        "z": "tab_logic",
-        "name": "",
-        "property": "payload",
-        "action": "obj",
-        "pretty": false,
-        "x": 530,
-        "y": 60,
-        "wires": [
-            [
-                "fn_products"
-            ]
-        ]
-    },
-    {
-        "id": "fn_products",
-        "type": "function",
-        "z": "tab_logic",
-        "name": "global.products",
-        "func": "// Product DB: /data/products.json keyed by RFID UID.\nglobal.set('products', msg.payload);\nconst count = Object.keys(msg.payload).length;\nnode.status({ fill: 'green', shape: 'dot', text: count + ' products' });\nreturn { deviceId: 'system', event: 'PRODUCTS_LOADED', fields: { count } };\n",
-        "outputs": 1,
-        "timeout": 0,
-        "noerr": 0,
-        "initialize": "",
-        "finalize": "",
-        "libs": [],
-        "x": 700,
-        "y": 60,
-        "wires": [
-            [
-                "lo_log_logic"
-            ]
-        ],
-        "info": ""
-    },
-    {
-        "id": "li_scan",
-        "type": "link in",
-        "z": "tab_logic",
-        "name": "scan",
-        "links": [
-            "lo_scan"
-        ],
-        "x": 120,
-        "y": 160,
-        "wires": [
-            [
-                "fn_scan",
-                "fn_tag_cancel"
-            ]
-        ]
-    },
-    {
-        "id": "fn_scan",
-        "type": "function",
-        "z": "tab_logic",
-        "name": "apply scan",
-        "func": "// Rules: unknown UID and duplicate scan (2000 ms on the device clock).\n// Outputs: 1 MQTT downlink/app messages, 2 log.\nconst core = global.get('checkoutCore');\nconst products = global.get('products');\nconst deviceId = msg.deviceId;\nconst event = msg.payload;\nif (!products) {\n    node.warn('product DB not loaded yet');\n    const wait = { type: 'INFO', line1: 'SYSTEM LOADING', line2: 'PLEASE RESCAN', led: 'red', beep: 'error', holdMs: 3000 };\n    return [\n        [{ topic: 'smartcheckout/' + deviceId + '/display', payload: wait, qos: 1, retain: false }],\n        { deviceId, event: 'SCAN_REJECTED', fields: { uid: event.uid, reason: 'products-not-loaded' } },\n    ];\n}\n// Device millis() keeps network latency out of the duplicate rule.\nconst eventMs = Number.isInteger(event.ms) ? event.ms : Date.now();\nconst now = new Date().toISOString();\nconst carts = global.get('carts') || {};\nconst result = core.applyScan(carts[deviceId], event.uid, products, eventMs);\nresult.cart.updatedAt = now;\ncarts[deviceId] = result.cart;\nglobal.set('carts', carts);\n\nconst base = 'smartcheckout/' + deviceId + '/';\nconst view = core.cartView(deviceId, result.cart, now);\nconst out = [\n    { topic: base + 'display', payload: result.display, qos: 1, retain: false },\n    { topic: base + 'cart', payload: view, qos: 1, retain: true },\n];\nif (result.alert) {\n    out.push({ topic: base + 'alert', payload: { deviceId, ...result.alert, ts: now }, qos: 1, retain: false });\n}\nconst names = { ADDED: 'ITEM_ADDED', DUPLICATE: 'DUPLICATE_SCAN', UNKNOWN: 'UNKNOWN_UID' };\nconst log = {\n    deviceId,\n    event: names[result.result],\n    fields: { uid: event.uid, sku: result.product ? result.product.sku : null, ms: eventMs, total: view.total },\n};\nreturn [out, log];\n",
-        "outputs": 2,
-        "timeout": 0,
-        "noerr": 0,
-        "initialize": "",
-        "finalize": "",
-        "libs": [],
-        "x": 330,
-        "y": 160,
-        "wires": [
-            [
-                "out_mqtt"
-            ],
-            [
-                "lo_log_logic"
-            ]
-        ],
-        "info": ""
-    },
-    {
-        "id": "li_checkout",
-        "type": "link in",
-        "z": "tab_logic",
-        "name": "checkout-request",
-        "links": [
-            "lo_checkout",
-            "lo_dash_checkout"
-        ],
-        "x": 120,
-        "y": 220,
-        "wires": [
-            [
-                "fn_checkout",
-                "fn_tag_cancel"
-            ]
-        ]
-    },
-    {
-        "id": "fn_checkout",
-        "type": "function",
-        "z": "tab_logic",
-        "name": "apply checkout",
-        "func": "// Rule: checkout validation. Empty cart -> rejected with alert;\n// otherwise an order id is allocated, the checkout event published and the cart reset.\n// Outputs: 1 MQTT downlink/app messages, 2 log.\nconst core = global.get('checkoutCore');\nconst deviceId = msg.deviceId;\nconst now = new Date();\nconst nowIso = now.toISOString();\nconst carts = global.get('carts') || {};\nconst cart = carts[deviceId];\nlet orderId;\nif (core.cartView(deviceId, cart, nowIso).items.length > 0) {\n    const ymd = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).format(now).replace(/-/g, '');\n    const next = core.nextOrderId(global.get('orderSeq'), ymd);\n    global.set('orderSeq', next.seqState);\n    orderId = next.orderId;\n}\nconst result = core.applyCheckout(cart, orderId, nowIso);\nresult.cart.updatedAt = nowIso;\ncarts[deviceId] = result.cart;\nglobal.set('carts', carts);\n\nconst base = 'smartcheckout/' + deviceId + '/';\nconst out = [];\nif (result.order) {\n    out.push({ topic: base + 'checkout', payload: { deviceId, ...result.order }, qos: 1, retain: false });\n}\nout.push({ topic: base + 'display', payload: result.display, qos: 1, retain: false });\nout.push({ topic: base + 'cart', payload: core.cartView(deviceId, result.cart, nowIso), qos: 1, retain: true });\nif (result.alert) {\n    out.push({ topic: base + 'alert', payload: { deviceId, ...result.alert, ts: nowIso }, qos: 1, retain: false });\n}\nconst log = result.order\n    ? { deviceId, event: 'CHECKOUT_SUCCESS', fields: { orderId, total: result.order.total, totalQty: result.order.totalQty, source: msg.leaf } }\n    : { deviceId, event: 'EMPTY_CART', fields: { source: msg.leaf } };\nreturn [out, log];\n",
-        "outputs": 2,
-        "timeout": 0,
-        "noerr": 0,
-        "initialize": "",
-        "finalize": "",
-        "libs": [],
-        "x": 330,
-        "y": 220,
-        "wires": [
-            [
-                "out_mqtt"
-            ],
-            [
-                "lo_log_logic"
-            ]
-        ],
-        "info": ""
-    },
-    {
-        "id": "li_clear",
-        "type": "link in",
-        "z": "tab_logic",
-        "name": "clear-request",
-        "links": [
-            "lo_clear",
-            "lo_dash_clear"
-        ],
-        "x": 120,
-        "y": 280,
-        "wires": [
-            [
-                "fn_clear",
-                "fn_tag_cancel"
-            ]
-        ]
-    },
-    {
-        "id": "fn_clear",
-        "type": "function",
-        "z": "tab_logic",
-        "name": "clear cart",
-        "func": "// Clear Cart request (dashboard / tests). Outputs: 1 MQTT, 2 log.\nconst core = global.get('checkoutCore');\nconst deviceId = msg.deviceId;\nconst now = new Date().toISOString();\nconst carts = global.get('carts') || {};\nconst result = core.clearCart(carts[deviceId]);\nresult.cart.updatedAt = now;\ncarts[deviceId] = result.cart;\nglobal.set('carts', carts);\nconst base = 'smartcheckout/' + deviceId + '/';\nconst out = [\n    { topic: base + 'display', payload: result.display, qos: 1, retain: false },\n    { topic: base + 'cart', payload: core.cartView(deviceId, result.cart, now), qos: 1, retain: true },\n];\nreturn [out, { deviceId, event: 'CART_CLEARED', fields: { source: msg.leaf } }];\n",
-        "outputs": 2,
-        "timeout": 0,
-        "noerr": 0,
-        "initialize": "",
-        "finalize": "",
-        "libs": [],
-        "x": 330,
-        "y": 280,
-        "wires": [
-            [
-                "out_mqtt"
-            ],
-            [
-                "lo_log_logic"
-            ]
-        ],
-        "info": ""
-    },
-    {
-        "id": "out_mqtt",
-        "type": "mqtt out",
-        "z": "tab_logic",
-        "name": "display / cart / checkout / alert",
-        "topic": "",
-        "qos": "",
-        "retain": "",
-        "respTopic": "",
-        "contentType": "",
-        "userProps": "",
-        "correl": "",
-        "expiry": "",
-        "broker": "cfg_hivemq",
-        "x": 700,
-        "y": 220,
-        "wires": []
-    },
-    {
-        "id": "lo_log_logic",
-        "type": "link out",
-        "z": "tab_logic",
-        "name": "log",
-        "mode": "link",
-        "links": [
-            "li_log"
-        ],
-        "x": 880,
-        "y": 120,
-        "wires": []
-    },
-    {
-        "id": "st_broker",
-        "type": "status",
-        "z": "tab_logic",
-        "name": "broker status",
-        "scope": [
-            "out_mqtt"
-        ],
-        "x": 140,
-        "y": 380,
-        "wires": [
-            [
-                "fn_sys_status"
-            ]
-        ]
-    },
-    {
-        "id": "fn_sys_status",
-        "type": "function",
-        "z": "tab_logic",
-        "name": "announce instance",
-        "func": "// When the broker connection is up, announce this instance (retained) so\n// scripts/middleware.sh can refuse a second Node-RED on the shared cluster.\nconst status = msg.status || {};\nif (status.fill !== 'green') return null;\nreturn {\n    topic: 'smartcheckout/sys/middleware/status',\n    payload: { online: true, instance: env.get('NODE_RED_INSTANCE'), host: env.get('HOSTNAME') },\n    qos: 1,\n    retain: true,\n};\n",
-        "outputs": 1,
-        "timeout": 0,
-        "noerr": 0,
-        "initialize": "",
-        "finalize": "",
-        "libs": [],
-        "x": 340,
-        "y": 380,
-        "wires": [
-            [
-                "out_sys"
-            ]
-        ],
-        "info": ""
-    },
-    {
-        "id": "out_sys",
-        "type": "mqtt out",
-        "z": "tab_logic",
-        "name": "sys status (retained)",
-        "topic": "",
-        "qos": "",
-        "retain": "",
-        "respTopic": "",
-        "contentType": "",
-        "userProps": "",
-        "correl": "",
-        "expiry": "",
-        "broker": "cfg_hivemq",
-        "x": 580,
-        "y": 380,
-        "wires": []
-    },
-    {
-        "id": "li_log",
-        "type": "link in",
-        "z": "tab_logging",
-        "name": "log",
-        "links": [
-            "lo_log_ingest",
-            "lo_log_status",
-            "lo_log_logic",
-            "lo_log_dash",
-            "lo_log_extras"
-        ],
-        "x": 120,
-        "y": 100,
-        "wires": [
-            [
-                "fn_log"
-            ]
-        ]
-    },
-    {
-        "id": "fn_log",
-        "type": "function",
-        "z": "tab_logging",
-        "name": "log line",
-        "func": "// One JSON line per event, plus the last 50 events per device in memory.\nconst core = global.get('checkoutCore');\n// A producer that forgets deviceId/event writes a timestamp-only line that no\n// test notices, so say so loudly and still keep the record.\nif (!msg.event) node.warn('log without event from ' + (msg.deviceId || 'unknown'));\nconst line = core.logLine(msg.deviceId, msg.event, msg.fields || {}, new Date().toISOString());\nconst history = global.get('history', 'memory') || {};\nconst list = history[line.deviceId] || [];\nlist.push(line);\nif (list.length > 50) list.splice(0, list.length - 50);\nhistory[line.deviceId] = list;\nglobal.set('history', history, 'memory');\n// Output 1: file line. Output 2: tells the dashboard which device changed.\nreturn [{ payload: JSON.stringify(line) }, { deviceId: line.deviceId }];\n",
-        "outputs": 2,
-        "timeout": 0,
-        "noerr": 0,
-        "initialize": "",
-        "finalize": "",
-        "libs": [],
-        "x": 300,
-        "y": 100,
-        "wires": [
-            [
-                "file_events"
-            ],
-            [
-                "lo_dash_history"
-            ]
-        ],
-        "info": ""
-    },
-    {
-        "id": "lo_dash_history",
-        "type": "link out",
-        "z": "tab_logging",
-        "name": "dashboard history",
-        "mode": "link",
-        "links": [
-            "li_dash_history"
-        ],
-        "x": 520,
-        "y": 160,
-        "wires": []
-    },
-    {
-        "id": "file_events",
-        "type": "file",
-        "z": "tab_logging",
-        "name": "events.jsonl",
-        "filename": "/data/logs/events.jsonl",
-        "filenameType": "str",
-        "appendNewline": true,
-        "createDir": true,
-        "overwriteFile": "false",
-        "encoding": "utf8",
-        "x": 500,
-        "y": 100,
-        "wires": [
-            []
-        ]
-    },
-    {
-        "id": "li_ir",
-        "type": "link in",
-        "z": "tab_logic",
-        "name": "ir-detected",
-        "links": [
-            "lo_ir"
-        ],
-        "x": 120,
-        "y": 460,
-        "wires": [
-            [
-                "fn_tag_arm"
-            ]
-        ]
-    },
-    {
-        "id": "fn_tag_arm",
-        "type": "function",
-        "z": "tab_logic",
-        "name": "per-device timer",
-        "func": "// R4: one timer per device (msg.topic = deviceId); a second IR=1 while it runs is ignored.\n// If the device already read a tag just before the item broke the beam, there is\n// nothing to wait for.\nconst core = global.get('checkoutCore');\nconst carts = global.get('carts') || {};\nif (core.tagReadRecently(carts[msg.deviceId], msg.payload.ms)) return null;\nmsg.topic = msg.deviceId;\nreturn msg;\n",
-        "outputs": 1,
-        "timeout": 0,
-        "noerr": 0,
-        "initialize": "",
-        "finalize": "",
-        "libs": [],
-        "x": 300,
-        "y": 460,
-        "wires": [
-            [
-                "trig_tag"
-            ]
-        ],
-        "info": ""
-    },
-    {
-        "id": "fn_tag_cancel",
-        "type": "function",
-        "z": "tab_logic",
-        "name": "cancel tag timer",
-        "func": "// R4: a validated tag read, a checkout, a cleared or abandoned cart cancels\n// this device's timer.\nreturn { topic: msg.deviceId, reset: true };\n",
-        "outputs": 1,
-        "timeout": 0,
-        "noerr": 0,
-        "initialize": "",
-        "finalize": "",
-        "libs": [],
-        "x": 330,
-        "y": 500,
-        "wires": [
-            [
-                "trig_tag"
-            ]
-        ],
-        "info": ""
-    },
-    {
-        "id": "trig_tag",
-        "type": "trigger",
-        "z": "tab_logic",
-        "name": "tag window 5 s + 5 s network margin (R4)",
-        "op1": "",
-        "op2": "",
-        "op1type": "nul",
-        "op2type": "pay",
-        "duration": "10",
-        "extend": false,
-        "overrideDelay": false,
-        "units": "s",
-        "reset": "",
-        "bytopic": "topic",
-        "topic": "topic",
-        "outputs": 1,
-        "x": 520,
-        "y": 480,
-        "wires": [
-            [
-                "fn_tag_timeout"
-            ]
-        ]
-    },
-    {
-        "id": "fn_tag_timeout",
-        "type": "function",
-        "z": "tab_logic",
-        "name": "tag timeout (R4)",
-        "func": "// R4: IR saw an item but no tag read arrived in time. The rule is 5 s; the\n// timer waits 10 s of Node-RED time because the tag message can arrive several\n// seconds late (measured 5.2 s from the Wokwi simulator). Outputs: 1 MQTT, 2 log.\nconst core = global.get('checkoutCore');\nconst deviceId = msg.deviceId;\nconst base = 'smartcheckout/' + deviceId + '/';\nconst alert = { deviceId, code: 'TAG_TIMEOUT', severity: 'warning', message: 'Item detected but no tag was read', ts: new Date().toISOString() };\nreturn [\n    [\n        { topic: base + 'display', payload: core.tagTimeoutDisplay(), qos: 1, retain: false },\n        { topic: base + 'alert', payload: alert, qos: 1, retain: false },\n    ],\n    { deviceId, event: 'TAG_TIMEOUT', fields: { irMs: msg.payload.ms } },\n];\n",
-        "outputs": 2,
-        "timeout": 0,
-        "noerr": 0,
-        "initialize": "",
-        "finalize": "",
-        "libs": [],
-        "x": 730,
-        "y": 480,
-        "wires": [
-            [
-                "out_mqtt"
-            ],
-            [
-                "lo_log_logic"
-            ]
-        ],
-        "info": ""
-    },
-    {
-        "id": "inj_abandon",
-        "type": "inject",
-        "z": "tab_logic",
-        "name": "every 10 s (R6)",
-        "props": [
-            {
-                "p": "payload"
-            }
-        ],
-        "repeat": "10",
-        "crontab": "",
-        "once": false,
-        "onceDelay": "",
-        "topic": "",
-        "payload": "",
-        "payloadType": "date",
-        "x": 150,
-        "y": 560,
-        "wires": [
-            [
-                "fn_abandon"
-            ]
-        ]
-    },
-    {
-        "id": "fn_abandon",
-        "type": "function",
-        "z": "tab_logic",
-        "name": "abandoned carts (R6)",
-        "func": "// R6 scheduler: carts left SCANNING without activity for CART_IDLE_TIMEOUT_S\n// (default 300 s, at least 10 s) are cleared. Outputs: 1 MQTT, 2 log, 3 cancel tag timer.\nconst core = global.get('checkoutCore');\nconst idleS = Math.max(10, Number(env.get('CART_IDLE_TIMEOUT_S')) || 300);\nconst carts = global.get('carts') || {};\nconst ids = core.findAbandoned(carts, Date.now(), idleS * 1000);\nif (ids.length === 0) return null;\nconst now = new Date().toISOString();\nconst out = [];\nconst logs = [];\nfor (const deviceId of ids) {\n    const result = core.clearCart(carts[deviceId]);\n    result.cart.updatedAt = now;\n    carts[deviceId] = result.cart;\n    const base = 'smartcheckout/' + deviceId + '/';\n    out.push({ topic: base + 'display', payload: result.display, qos: 1, retain: false });\n    out.push({ topic: base + 'cart', payload: core.cartView(deviceId, result.cart, now), qos: 1, retain: true });\n    out.push({\n        topic: base + 'alert',\n        payload: { deviceId, code: 'CART_ABANDONED', severity: 'info', message: 'Cart cleared after ' + idleS + ' s without activity', ts: now },\n        qos: 1,\n        retain: false,\n    });\n    logs.push({ deviceId, event: 'CART_ABANDONED', fields: { idleS } });\n}\nglobal.set('carts', carts);\nreturn [out, logs, ids.map((deviceId) => ({ deviceId }))];\n",
-        "outputs": 3,
-        "timeout": 0,
-        "noerr": 0,
-        "initialize": "",
-        "finalize": "",
-        "libs": [],
-        "x": 380,
-        "y": 560,
-        "wires": [
-            [
-                "out_mqtt"
-            ],
-            [
-                "lo_log_logic"
-            ],
-            [
-                "fn_tag_cancel"
-            ]
-        ],
-        "info": ""
-    },
-    {
-        "id": "tab_dashboard",
-        "type": "tab",
-        "label": "Dashboard",
-        "disabled": false,
-        "info": "Dashboard 2.0 page for the demo device (env DEVICE_ID); test01 traffic is filtered out."
-    },
-    {
-        "id": "ui_base",
-        "type": "ui-base",
-        "name": "Smart Checkout",
-        "path": "/dashboard",
-        "appIcon": "",
-        "includeClientData": true,
-        "acceptsClientConfig": [
-            "ui-notification",
-            "ui-control"
-        ],
-        "showPathInSidebar": false,
-        "headerContent": "page",
-        "navigationStyle": "default",
-        "titleBarStyle": "default",
-        "showReconnectNotification": true,
-        "notificationDisplayTime": 1,
-        "showDisconnectNotification": true,
-        "allowInstall": false
-    },
-    {
-        "id": "ui_theme",
-        "type": "ui-theme",
-        "name": "N18",
-        "colors": {
-            "surface": "#fcfcfd",
-            "primary": "#0d74ce",
-            "bgPage": "#f9f9fb",
-            "groupBg": "#ffffff",
-            "groupOutline": "#d9d9e0"
-        },
-        "sizes": {
-            "density": "default",
-            "pagePadding": "12px",
-            "groupGap": "12px",
-            "groupBorderRadius": "4px",
-            "widgetGap": "12px"
-        }
-    },
-    {
-        "id": "ui_page",
-        "type": "ui-page",
-        "name": "Quầy thanh toán",
-        "ui": "ui_base",
-        "path": "/checkout",
-        "icon": "cart",
-        "layout": "grid",
-        "theme": "ui_theme",
-        "breakpoints": [
-            {
-                "name": "Default",
-                "px": 0,
-                "cols": 3
-            },
-            {
-                "name": "Tablet",
-                "px": 576,
-                "cols": 6
-            },
-            {
-                "name": "Small Desktop",
-                "px": 768,
-                "cols": 9
-            },
-            {
-                "name": "Desktop",
-                "px": 1024,
-                "cols": 12
-            }
-        ],
-        "order": 1,
-        "className": "",
-        "visible": "true",
-        "disabled": "false"
-    },
-    {
-        "id": "grp_device",
-        "type": "ui-group",
-        "name": "Thiết bị",
-        "page": "ui_page",
-        "width": 4,
-        "height": 1,
-        "order": 1,
-        "showTitle": true,
-        "className": "",
-        "visible": "true",
-        "disabled": "false",
-        "groupType": "default"
-    },
-    {
-        "id": "grp_cart",
-        "type": "ui-group",
-        "name": "Giỏ hàng",
-        "page": "ui_page",
-        "width": 8,
-        "height": 1,
-        "order": 2,
-        "showTitle": true,
-        "className": "",
-        "visible": "true",
-        "disabled": "false",
-        "groupType": "default"
-    },
-    {
-        "id": "grp_control",
-        "type": "ui-group",
-        "name": "Điều khiển",
-        "page": "ui_page",
-        "width": 4,
-        "height": 1,
-        "order": 3,
-        "showTitle": true,
-        "className": "",
-        "visible": "true",
-        "disabled": "false",
-        "groupType": "default"
-    },
-    {
-        "id": "grp_alert",
-        "type": "ui-group",
-        "name": "Cảnh báo",
-        "page": "ui_page",
-        "width": 8,
-        "height": 1,
-        "order": 4,
-        "showTitle": true,
-        "className": "",
-        "visible": "true",
-        "disabled": "false",
-        "groupType": "default"
-    },
-    {
-        "id": "grp_receipt",
-        "type": "ui-group",
-        "name": "Hóa đơn mô phỏng",
-        "page": "ui_page",
-        "width": 6,
-        "height": 1,
-        "order": 5,
-        "showTitle": true,
-        "className": "",
-        "visible": "true",
-        "disabled": "false",
-        "groupType": "default"
-    },
-    {
-        "id": "grp_history",
-        "type": "ui-group",
-        "name": "Lịch sử",
-        "page": "ui_page",
-        "width": 6,
-        "height": 1,
-        "order": 6,
-        "showTitle": true,
-        "className": "",
-        "visible": "true",
-        "disabled": "false",
-        "groupType": "default"
-    },
-    {
-        "id": "in_dash_all",
-        "type": "mqtt in",
-        "z": "tab_dashboard",
-        "name": "",
-        "topic": "smartcheckout/#",
-        "qos": "1",
-        "datatype": "utf8",
-        "broker": "cfg_hivemq",
-        "nl": false,
-        "rap": true,
-        "rh": 0,
-        "inputs": 0,
-        "x": 140,
-        "y": 80,
-        "wires": [
-            [
-                "fn_dash_router"
-            ]
-        ]
-    },
-    {
-        "id": "fn_dash_router",
-        "type": "function",
-        "z": "tab_dashboard",
-        "name": "dashboard router",
-        "func": "// Feeds the dashboard from MQTT. Only the demo device (env DEVICE_ID) is shown.\n// Outputs: 1 device, 2 firmware, 3 last seen, 4 middleware, 5 cart table, 6 total,\n// 7 cart state, 8 toast, 9 alerts table, 10 receipt.\n// The orders table is fed from global.orders on the Extras tab, not from here.\nconst core = global.get('checkoutCore');\nconst deviceId = env.get('DEVICE_ID') || 'checkout01';\nconst out = [null, null, null, null, null, null, null, null, null, null];\nlet payload;\ntry {\n    payload = JSON.parse(msg.payload);\n} catch (err) {\n    return null;\n}\nif (!payload || typeof payload !== 'object') return null;\nif (msg.topic === 'smartcheckout/sys/middleware/status') {\n    out[3] = { payload: payload.online ? (payload.instance || '?') + ' (online)' : 'offline' };\n    return out;\n}\nconst parts = msg.topic.split('/');\nif (parts.length !== 3 || parts[1] !== deviceId) return null;\nconst leaf = parts[2];\nconst now = core.vnTime(Date.now());\nif (leaf === 'status') {\n    out[0] = { payload: payload.online ? 'Online' : 'Offline' };\n    if (payload.fw) out[1] = { payload: payload.fw };\n    // The offline notice (LWT) comes from the broker, not the device, so it does\n    // not count as \"last seen\"; a retained online status does (last known contact).\n    if (payload.online) out[2] = { payload: now };\n} else if (leaf === 'rfid' || leaf === 'sensor') {\n    out[2] = { payload: now };\n} else if (leaf === 'cart') {\n    out[4] = { payload: core.dashboardRows(payload) };\n    out[5] = { payload: core.formatVnd(payload.total) };\n    out[6] = { payload: payload.state === 'SCANNING' ? 'Đang quét' : 'Chờ khách' };\n} else if (leaf === 'alert') {\n    const alerts = global.get('recentAlerts', 'memory') || {};\n    const list = [{ 'Giờ': now, 'Mã': payload.code, 'Mô tả': payload.message, UID: payload.uid || '' }]\n        .concat(alerts[deviceId] || []).slice(0, 10);\n    alerts[deviceId] = list;\n    global.set('recentAlerts', alerts, 'memory');\n    out[7] = { payload: payload.code + ': ' + payload.message + (payload.uid ? ' (' + payload.uid + ')' : '') };\n    out[8] = { payload: list };\n} else if (leaf === 'checkout') {\n    out[9] = { payload: core.receiptLines(payload).join('\\n') };\n} else {\n    return null;\n}\nreturn out;\n",
-        "outputs": 10,
-        "timeout": 0,
-        "noerr": 0,
-        "initialize": "",
-        "finalize": "",
-        "libs": [],
-        "x": 380,
-        "y": 200,
-        "wires": [
-            [
-                "txt_dev_state"
-            ],
-            [
-                "txt_fw"
-            ],
-            [
-                "txt_seen"
-            ],
-            [
-                "txt_mw"
-            ],
-            [
-                "tbl_cart"
-            ],
-            [
-                "txt_total"
-            ],
-            [
-                "txt_cart_state"
-            ],
-            [
-                "ui_toast"
-            ],
-            [
-                "tbl_alerts"
-            ],
-            [
-                "tpl_receipt"
-            ]
-        ],
-        "info": ""
-    },
-    {
-        "id": "txt_dev_state",
-        "type": "ui-text",
-        "z": "tab_dashboard",
-        "group": "grp_device",
-        "order": 1,
-        "width": 0,
-        "height": 0,
-        "name": "",
-        "label": "Trạng thái",
-        "format": "{{msg.payload}}",
-        "layout": "row-spread",
-        "style": false,
-        "font": "Helvetica",
-        "fontSize": 16,
-        "color": "#717171",
-        "wrapText": false,
-        "className": "",
-        "value": "payload",
-        "valueType": "msg",
-        "x": 680,
-        "y": 40,
-        "wires": []
-    },
-    {
-        "id": "txt_fw",
-        "type": "ui-text",
-        "z": "tab_dashboard",
-        "group": "grp_device",
-        "order": 2,
-        "width": 0,
-        "height": 0,
-        "name": "",
-        "label": "Firmware",
-        "format": "{{msg.payload}}",
-        "layout": "row-spread",
-        "style": false,
-        "font": "Helvetica",
-        "fontSize": 16,
-        "color": "#717171",
-        "wrapText": false,
-        "className": "",
-        "value": "payload",
-        "valueType": "msg",
-        "x": 680,
-        "y": 80,
-        "wires": []
-    },
-    {
-        "id": "txt_seen",
-        "type": "ui-text",
-        "z": "tab_dashboard",
-        "group": "grp_device",
-        "order": 3,
-        "width": 0,
-        "height": 0,
-        "name": "",
-        "label": "Lần cuối thấy",
-        "format": "{{msg.payload}}",
-        "layout": "row-spread",
-        "style": false,
-        "font": "Helvetica",
-        "fontSize": 16,
-        "color": "#717171",
-        "wrapText": false,
-        "className": "",
-        "value": "payload",
-        "valueType": "msg",
-        "x": 680,
-        "y": 120,
-        "wires": []
-    },
-    {
-        "id": "txt_mw",
-        "type": "ui-text",
-        "z": "tab_dashboard",
-        "group": "grp_device",
-        "order": 4,
-        "width": 0,
-        "height": 0,
-        "name": "",
-        "label": "Middleware",
-        "format": "{{msg.payload}}",
-        "layout": "row-spread",
-        "style": false,
-        "font": "Helvetica",
-        "fontSize": 16,
-        "color": "#717171",
-        "wrapText": false,
-        "className": "",
-        "value": "payload",
-        "valueType": "msg",
-        "x": 680,
-        "y": 160,
-        "wires": []
-    },
-    {
-        "id": "tbl_cart",
-        "type": "ui-table",
-        "z": "tab_dashboard",
-        "group": "grp_cart",
-        "name": "",
-        "label": "Sản phẩm trong giỏ",
-        "order": 1,
-        "width": 0,
-        "height": 0,
-        "maxrows": 0,
-        "passthru": false,
-        "autocols": true,
-        "showSearch": false,
-        "deselect": true,
-        "selectionType": "none",
-        "columns": [],
-        "mobileBreakpoint": "sm",
-        "mobileBreakpointType": "defaults",
-        "action": "replace",
-        "className": "",
-        "x": 680,
-        "y": 200,
-        "wires": []
-    },
-    {
-        "id": "txt_total",
-        "type": "ui-text",
-        "z": "tab_dashboard",
-        "group": "grp_cart",
-        "order": 2,
-        "width": 0,
-        "height": 0,
-        "name": "",
-        "label": "Tổng tiền",
-        "format": "{{msg.payload}}",
-        "layout": "row-spread",
-        "style": true,
-        "font": "Helvetica",
-        "fontSize": 28,
-        "color": "#717171",
-        "wrapText": false,
-        "className": "",
-        "value": "payload",
-        "valueType": "msg",
-        "x": 680,
-        "y": 240,
-        "wires": []
-    },
-    {
-        "id": "txt_cart_state",
-        "type": "ui-text",
-        "z": "tab_dashboard",
-        "group": "grp_cart",
-        "order": 3,
-        "width": 0,
-        "height": 0,
-        "name": "",
-        "label": "Trạng thái giỏ",
-        "format": "{{msg.payload}}",
-        "layout": "row-spread",
-        "style": false,
-        "font": "Helvetica",
-        "fontSize": 16,
-        "color": "#717171",
-        "wrapText": false,
-        "className": "",
-        "value": "payload",
-        "valueType": "msg",
-        "x": 680,
-        "y": 280,
-        "wires": []
-    },
-    {
-        "id": "ui_toast",
-        "type": "ui-notification",
-        "z": "tab_dashboard",
-        "ui": "ui_base",
-        "position": "top right",
-        "colorDefault": false,
-        "color": "#d32f2f",
-        "displayTime": "4",
-        "showCountdown": true,
-        "outputs": 0,
-        "allowDismiss": true,
-        "dismissText": "Đóng",
-        "allowConfirm": false,
-        "confirmText": "OK",
-        "raw": false,
-        "className": "",
-        "name": "alert toast",
-        "x": 680,
-        "y": 320,
-        "wires": []
-    },
-    {
-        "id": "tbl_alerts",
-        "type": "ui-table",
-        "z": "tab_dashboard",
-        "group": "grp_alert",
-        "name": "",
-        "label": "10 cảnh báo gần nhất",
-        "order": 1,
-        "width": 0,
-        "height": 0,
-        "maxrows": 0,
-        "passthru": false,
-        "autocols": true,
-        "showSearch": false,
-        "deselect": true,
-        "selectionType": "none",
-        "columns": [],
-        "mobileBreakpoint": "sm",
-        "mobileBreakpointType": "defaults",
-        "action": "replace",
-        "className": "",
-        "x": 680,
-        "y": 360,
-        "wires": []
-    },
-    {
-        "id": "tpl_receipt",
-        "type": "ui-template",
-        "z": "tab_dashboard",
-        "group": "grp_receipt",
-        "page": "",
-        "ui": "",
-        "name": "receipt",
-        "order": 1,
-        "width": 0,
-        "height": 0,
-        "head": "",
-        "format": "<template>\n  <pre class=\"receipt\">{{ msg?.payload || 'Chưa có đơn nào' }}</pre>\n</template>\n\n<style scoped>\n.receipt { margin: 0; font-family: monospace; white-space: pre-wrap; }\n</style>\n",
-        "storeOutMessages": true,
-        "passthru": false,
-        "resendOnRefresh": true,
-        "templateScope": "local",
-        "className": "",
-        "x": 680,
-        "y": 400,
-        "wires": [
-            []
-        ]
-    },
-    {
-        "id": "tbl_orders",
-        "type": "ui-table",
-        "z": "tab_dashboard",
-        "group": "grp_receipt",
-        "name": "",
-        "label": "10 đơn gần nhất",
-        "order": 2,
-        "width": 0,
-        "height": 0,
-        "maxrows": 0,
-        "passthru": false,
-        "autocols": true,
-        "showSearch": false,
-        "deselect": true,
-        "selectionType": "none",
-        "columns": [],
-        "mobileBreakpoint": "sm",
-        "mobileBreakpointType": "defaults",
-        "action": "replace",
-        "className": "",
-        "x": 680,
-        "y": 440,
-        "wires": []
-    },
-    {
-        "id": "li_dash_history",
-        "type": "link in",
-        "z": "tab_dashboard",
-        "name": "dashboard history",
-        "links": [
-            "lo_dash_history"
-        ],
-        "x": 140,
-        "y": 520,
-        "wires": [
-            [
-                "fn_dash_history"
-            ]
-        ]
-    },
-    {
-        "id": "fn_dash_history",
-        "type": "function",
-        "z": "tab_dashboard",
-        "name": "history table",
-        "func": "// Last 20 events of the demo device, newest first.\nconst deviceId = env.get('DEVICE_ID') || 'checkout01';\nif (msg.deviceId !== deviceId) return null;\nconst core = global.get('checkoutCore');\nconst history = (global.get('history', 'memory') || {})[deviceId] || [];\nconst rows = history.slice(-20).reverse().map((entry) => {\n    const { ts, deviceId: ignored, event, ...rest } = entry;\n    const detail = Object.entries(rest)\n        .filter(([, value]) => value !== null && value !== undefined)\n        .map(([key, value]) => key + '=' + value)\n        .join(' ');\n    return { 'Giờ': core.vnTime(ts), 'Sự kiện': event, 'Chi tiết': detail };\n});\nreturn { payload: rows };\n",
-        "outputs": 1,
-        "timeout": 0,
-        "noerr": 0,
-        "initialize": "",
-        "finalize": "",
-        "libs": [],
-        "x": 380,
-        "y": 520,
-        "wires": [
-            [
-                "tbl_history"
-            ]
-        ],
-        "info": ""
-    },
-    {
-        "id": "tbl_history",
-        "type": "ui-table",
-        "z": "tab_dashboard",
-        "group": "grp_history",
-        "name": "",
-        "label": "20 sự kiện gần nhất",
-        "order": 1,
-        "width": 0,
-        "height": 0,
-        "maxrows": 0,
-        "passthru": false,
-        "autocols": true,
-        "showSearch": false,
-        "deselect": true,
-        "selectionType": "none",
-        "columns": [],
-        "mobileBreakpoint": "sm",
-        "mobileBreakpointType": "defaults",
-        "action": "replace",
-        "className": "",
-        "x": 680,
-        "y": 520,
-        "wires": []
-    },
-    {
-        "id": "btn_checkout",
-        "type": "ui-button",
-        "z": "tab_dashboard",
-        "group": "grp_control",
-        "name": "",
-        "label": "Thanh toán",
-        "order": 1,
-        "width": 0,
-        "height": 0,
-        "emulateClick": false,
-        "tooltip": "",
-        "color": "",
-        "bgcolor": "",
-        "className": "",
-        "icon": "",
-        "iconPosition": "left",
-        "payload": "",
-        "payloadType": "str",
-        "topic": "topic",
-        "topicType": "msg",
-        "buttonColor": "#2e7d32",
-        "textColor": "",
-        "iconColor": "",
-        "enableClick": true,
-        "enablePointerdown": false,
-        "pointerdownPayload": "",
-        "pointerdownPayloadType": "str",
-        "enablePointerup": false,
-        "pointerupPayload": "",
-        "pointerupPayloadType": "str",
-        "x": 140,
-        "y": 600,
-        "wires": [
-            [
-                "fn_btn_checkout"
-            ]
-        ]
-    },
-    {
-        "id": "btn_clear",
-        "type": "ui-button",
-        "z": "tab_dashboard",
-        "group": "grp_control",
-        "name": "",
-        "label": "Xóa giỏ",
-        "order": 2,
-        "width": 0,
-        "height": 0,
-        "emulateClick": false,
-        "tooltip": "",
-        "color": "",
-        "bgcolor": "",
-        "className": "",
-        "icon": "",
-        "iconPosition": "left",
-        "payload": "",
-        "payloadType": "str",
-        "topic": "topic",
-        "topicType": "msg",
-        "buttonColor": "#c62828",
-        "textColor": "",
-        "iconColor": "",
-        "enableClick": true,
-        "enablePointerdown": false,
-        "pointerdownPayload": "",
-        "pointerdownPayloadType": "str",
-        "enablePointerup": false,
-        "pointerupPayload": "",
-        "pointerupPayloadType": "str",
-        "x": 140,
-        "y": 640,
-        "wires": [
-            [
-                "fn_btn_clear"
-            ]
-        ]
-    },
-    {
-        "id": "btn_ping",
-        "type": "ui-button",
-        "z": "tab_dashboard",
-        "group": "grp_control",
-        "name": "",
-        "label": "Ping thiết bị",
-        "order": 3,
-        "width": 0,
-        "height": 0,
-        "emulateClick": false,
-        "tooltip": "",
-        "color": "",
-        "bgcolor": "",
-        "className": "",
-        "icon": "",
-        "iconPosition": "left",
-        "payload": "",
-        "payloadType": "str",
-        "topic": "topic",
-        "topicType": "msg",
-        "buttonColor": "",
-        "textColor": "",
-        "iconColor": "",
-        "enableClick": true,
-        "enablePointerdown": false,
-        "pointerdownPayload": "",
-        "pointerdownPayloadType": "str",
-        "enablePointerup": false,
-        "pointerupPayload": "",
-        "pointerupPayloadType": "str",
-        "x": 140,
-        "y": 680,
-        "wires": [
-            [
-                "fn_btn_ping"
-            ]
-        ]
-    },
-    {
-        "id": "btn_beep",
-        "type": "ui-button",
-        "z": "tab_dashboard",
-        "group": "grp_control",
-        "name": "",
-        "label": "Thử còi",
-        "order": 4,
-        "width": 0,
-        "height": 0,
-        "emulateClick": false,
-        "tooltip": "",
-        "color": "",
-        "bgcolor": "",
-        "className": "",
-        "icon": "",
-        "iconPosition": "left",
-        "payload": "",
-        "payloadType": "str",
-        "topic": "topic",
-        "topicType": "msg",
-        "buttonColor": "",
-        "textColor": "",
-        "iconColor": "",
-        "enableClick": true,
-        "enablePointerdown": false,
-        "pointerdownPayload": "",
-        "pointerdownPayloadType": "str",
-        "enablePointerup": false,
-        "pointerupPayload": "",
-        "pointerupPayloadType": "str",
-        "x": 140,
-        "y": 720,
-        "wires": [
-            [
-                "fn_btn_beep"
-            ]
-        ]
-    },
-    {
-        "id": "fn_btn_checkout",
-        "type": "function",
-        "z": "tab_dashboard",
-        "name": "request checkout",
-        "func": "// Dashboard button -> the same link-in as an MQTT request, so the logic stays in one place.\nreturn { deviceId: env.get('DEVICE_ID') || 'checkout01', leaf: 'dashboard', payload: { action: 'checkout' } };\n",
-        "outputs": 1,
-        "timeout": 0,
-        "noerr": 0,
-        "initialize": "",
-        "finalize": "",
-        "libs": [],
-        "x": 360,
-        "y": 600,
-        "wires": [
-            [
-                "lo_dash_checkout"
-            ]
-        ],
-        "info": ""
-    },
-    {
-        "id": "fn_btn_clear",
-        "type": "function",
-        "z": "tab_dashboard",
-        "name": "request clear",
-        "func": "// Dashboard button -> the same link-in as an MQTT request, so the logic stays in one place.\nreturn { deviceId: env.get('DEVICE_ID') || 'checkout01', leaf: 'dashboard', payload: { action: 'clear' } };\n",
-        "outputs": 1,
-        "timeout": 0,
-        "noerr": 0,
-        "initialize": "",
-        "finalize": "",
-        "libs": [],
-        "x": 360,
-        "y": 640,
-        "wires": [
-            [
-                "lo_dash_clear"
-            ]
-        ],
-        "info": ""
-    },
-    {
-        "id": "fn_btn_ping",
-        "type": "function",
-        "z": "tab_dashboard",
-        "name": "command ping",
-        "func": "// Dashboard button -> command topic of the demo device (remote action).\nconst deviceId = env.get('DEVICE_ID') || 'checkout01';\nreturn [\n    { topic: 'smartcheckout/' + deviceId + '/command', payload: { cmd: 'ping' }, qos: 1, retain: false },\n    { deviceId, event: 'REMOTE_COMMAND', fields: { cmd: 'ping', source: 'dashboard' } },\n];\n",
-        "outputs": 2,
-        "timeout": 0,
-        "noerr": 0,
-        "initialize": "",
-        "finalize": "",
-        "libs": [],
-        "x": 360,
-        "y": 680,
-        "wires": [
-            [
-                "out_dash_mqtt"
-            ],
-            [
-                "lo_log_dash"
-            ]
-        ],
-        "info": ""
-    },
-    {
-        "id": "fn_btn_beep",
-        "type": "function",
-        "z": "tab_dashboard",
-        "name": "command beep",
-        "func": "// Dashboard button -> command topic of the demo device (remote action).\nconst deviceId = env.get('DEVICE_ID') || 'checkout01';\nreturn [\n    { topic: 'smartcheckout/' + deviceId + '/command', payload: { cmd: 'beep' }, qos: 1, retain: false },\n    { deviceId, event: 'REMOTE_COMMAND', fields: { cmd: 'beep', source: 'dashboard' } },\n];\n",
-        "outputs": 2,
-        "timeout": 0,
-        "noerr": 0,
-        "initialize": "",
-        "finalize": "",
-        "libs": [],
-        "x": 360,
-        "y": 720,
-        "wires": [
-            [
-                "out_dash_mqtt"
-            ],
-            [
-                "lo_log_dash"
-            ]
-        ],
-        "info": ""
-    },
-    {
-        "id": "lo_dash_checkout",
-        "type": "link out",
-        "z": "tab_dashboard",
-        "name": "checkout-request",
-        "mode": "link",
-        "links": [
-            "li_checkout"
-        ],
-        "x": 600,
-        "y": 600,
-        "wires": []
-    },
-    {
-        "id": "lo_dash_clear",
-        "type": "link out",
-        "z": "tab_dashboard",
-        "name": "clear-request",
-        "mode": "link",
-        "links": [
-            "li_clear"
-        ],
-        "x": 600,
-        "y": 640,
-        "wires": []
-    },
-    {
-        "id": "out_dash_mqtt",
-        "type": "mqtt out",
-        "z": "tab_dashboard",
-        "name": "command",
-        "topic": "",
-        "qos": "",
-        "retain": "",
-        "respTopic": "",
-        "contentType": "",
-        "userProps": "",
-        "correl": "",
-        "expiry": "",
-        "broker": "cfg_hivemq",
-        "x": 620,
-        "y": 700,
-        "wires": []
-    },
-    {
-        "id": "lo_log_dash",
-        "type": "link out",
-        "z": "tab_dashboard",
-        "name": "log",
-        "mode": "link",
-        "links": [
-            "li_log"
-        ],
-        "x": 620,
-        "y": 740,
-        "wires": []
-    },
-    {
-        "id": "li_dash_orders",
-        "type": "link in",
-        "z": "tab_dashboard",
-        "name": "orders table",
-        "links": [
-            "lo_extras_orders"
-        ],
-        "x": 140,
-        "y": 440,
-        "wires": [
-            [
-                "tbl_orders"
-            ]
-        ]
-    },
-    {
-        "id": "li_dash_toast",
-        "type": "link in",
-        "z": "tab_dashboard",
-        "name": "toast",
-        "links": [
-            "lo_extras_toast"
-        ],
-        "x": 140,
-        "y": 320,
-        "wires": [
-            [
-                "ui_toast"
-            ]
-        ]
-    },
-    {
-        "id": "tab_extras",
-        "type": "tab",
-        "label": "Extras",
-        "disabled": false,
-        "info": "Main-branch extras: Telegram receipt after each checkout, persistent order history (global.orders) and today's revenue."
-    },
-    {
-        "id": "grp_revenue",
-        "type": "ui-group",
-        "name": "Doanh thu hôm nay",
-        "page": "ui_page",
-        "width": 4,
-        "height": 1,
-        "order": 7,
-        "showTitle": true,
-        "className": "",
-        "visible": "true",
-        "disabled": "false",
-        "groupType": "default"
-    },
-    {
-        "id": "in_extras_checkout",
-        "type": "mqtt in",
-        "z": "tab_extras",
-        "name": "",
-        "topic": "smartcheckout/+/checkout",
-        "qos": "1",
-        "datatype": "utf8",
-        "broker": "cfg_hivemq",
-        "nl": false,
-        "rap": true,
-        "rh": 0,
-        "inputs": 0,
-        "x": 140,
-        "y": 120,
-        "wires": [
-            [
-                "fn_extras"
-            ]
-        ]
-    },
-    {
-        "id": "fn_extras",
-        "type": "function",
-        "z": "tab_extras",
-        "name": "receipt + order history",
-        "func": "// Runs on every checkout event.\n// Outputs: 1 Telegram request, 2 log, 3 order count today, 4 revenue today,\n// 5 recent orders table.\n// The log output carries deviceId/event/fields; the logging node stamps the time\n// and builds the line, exactly as the scan, checkout and clear nodes do.\n// The bot token is read here and travels only in msg.url, which the next change\n// node deletes right after the HTTP call, so it never reaches a log or a debug node.\nconst core = global.get('checkoutCore');\nlet order;\ntry {\n    order = typeof msg.payload === 'string' ? JSON.parse(msg.payload) : msg.payload;\n} catch (err) {\n    return null;\n}\n// This tab subscribes to the broker directly, so it repeats the ingest checks:\n// a retained checkout would be replayed on every reconnect, and a forged payload\n// would otherwise be written to the persistent history and to a Telegram message.\nif (msg.retain) return null;\nif (!order || typeof order !== 'object' || !order.orderId) return null;\nif (!Array.isArray(order.items) || order.items.length === 0) return null;\nif (!Number.isFinite(order.total) || !Number.isFinite(order.totalQty)) return null;\nif (!Number.isFinite(Date.parse(order.ts))) return null;\n\nconst deviceId = order.deviceId || String(msg.topic || '').split('/')[1] || 'unknown';\nif (!core.isValidDeviceId(deviceId)) return null;\nconst nowIso = new Date().toISOString();\n\n// Persistent history (default context store = localfilesystem), newest first.\nconst orders = core.appendOrder(global.get('orders'), order);\nglobal.set('orders', orders);\n\n// The receipt is sent for any device so the black-box tests can exercise it,\n// but the dashboard shows the demo device only, like every other widget.\nconst demoId = env.get('DEVICE_ID') || 'checkout01';\nconst shown = orders.filter((o) => o.deviceId === demoId);\nconst today = core.revenueToday(shown, nowIso);\n\nconst out = [null, null,\n    { payload: String(today.count) },\n    { payload: core.formatVnd(today.total) },\n    { payload: shown.slice(0, 10).map(core.orderRow) }];\n\nconst token = env.get('TELEGRAM_BOT_TOKEN');\nconst chatId = env.get('TELEGRAM_CHAT_ID');\nif (!token || !chatId) {\n    out[1] = { deviceId: deviceId, event: 'RECEIPT_SKIPPED', fields: { orderId: order.orderId, reason: 'telegram_not_configured' } };\n    return out;\n}\n\nout[0] = {\n    orderId: order.orderId,\n    deviceId: deviceId,\n    requestTimeout: 5000,\n    url: 'https://api.telegram.org/bot' + token + '/sendMessage',\n    payload: { chat_id: chatId, text: core.formatReceipt(order), parse_mode: 'HTML' },\n};\nreturn out;\n",
-        "outputs": 5,
-        "timeout": 0,
-        "noerr": 0,
-        "initialize": "",
-        "finalize": "",
-        "libs": [],
-        "x": 380,
-        "y": 200,
-        "wires": [
-            [
-                "http_telegram"
-            ],
-            [
-                "lo_log_extras"
-            ],
-            [
-                "txt_rev_count"
-            ],
-            [
-                "txt_rev_total"
-            ],
-            [
-                "lo_extras_orders"
-            ]
-        ],
-        "info": ""
-    },
-    {
-        "id": "http_telegram",
-        "type": "http request",
-        "z": "tab_extras",
-        "name": "Telegram sendMessage",
-        "method": "POST",
-        "ret": "obj",
-        "paytoqs": "ignore",
-        "url": "",
-        "tls": "",
-        "persist": false,
-        "proxy": "",
-        "insecureHTTPParser": false,
-        "authType": "",
-        "senderr": false,
-        "headers": [],
-        "x": 640,
-        "y": 120,
-        "wires": [
-            [
-                "chg_strip_url"
-            ]
-        ]
-    },
-    {
-        "id": "chg_strip_url",
-        "type": "change",
-        "z": "tab_extras",
-        "name": "xóa URL và header",
-        "rules": [
-            {
-                "t": "delete",
-                "p": "url",
-                "pt": "msg"
-            },
-            {
-                "t": "delete",
-                "p": "responseUrl",
-                "pt": "msg"
-            },
-            {
-                "t": "delete",
-                "p": "redirectList",
-                "pt": "msg"
-            },
-            {
-                "t": "delete",
-                "p": "headers",
-                "pt": "msg"
-            }
-        ],
-        "action": "",
-        "property": "",
-        "from": "",
-        "to": "",
-        "reg": false,
-        "x": 640,
-        "y": 180,
-        "wires": [
-            [
-                "fn_extras_result"
-            ]
-        ]
-    },
-    {
-        "id": "fn_extras_result",
-        "type": "function",
-        "z": "tab_extras",
-        "name": "kết quả gửi hóa đơn",
-        "func": "// Runs after the URL, redirect list and headers have been deleted, so nothing\n// here can carry the bot token. Transport errors arrive here too (the HTTP node\n// sends them downstream rather than to a catch node) and their text can quote\n// the request URL, so the reason is redacted before it is logged.\n// Outputs: 1 log, 2 dashboard toast.\nconst core = global.get('checkoutCore');\nconst deviceId = msg.deviceId || 'unknown';\nconst orderId = msg.orderId || 'unknown';\n\nconst body = msg.payload;\nif (body && body.ok === true) {\n    return [{ deviceId: deviceId, event: 'RECEIPT_SENT', fields: { orderId: orderId } }, null];\n}\n\nconst reason = core.redactSecrets((body && (body.description || body.error_code)) || msg.statusCode || body || 'unknown');\nreturn [\n    { deviceId: deviceId, event: 'RECEIPT_FAILED', fields: { orderId: orderId, reason: reason } },\n    { payload: 'Không gửi được hóa đơn Telegram: ' + reason },\n];\n",
-        "outputs": 2,
-        "timeout": 0,
-        "noerr": 0,
-        "initialize": "",
-        "finalize": "",
-        "libs": [],
-        "x": 640,
-        "y": 240,
-        "wires": [
-            [
-                "lo_log_extras"
-            ],
-            [
-                "lo_extras_toast"
-            ]
-        ],
-        "info": ""
-    },
-    {
-        "id": "txt_rev_count",
-        "type": "ui-text",
-        "z": "tab_extras",
-        "group": "grp_revenue",
-        "order": 1,
-        "width": 0,
-        "height": 0,
-        "name": "",
-        "label": "Số đơn",
-        "format": "{{msg.payload}}",
-        "layout": "row-spread",
-        "style": false,
-        "font": "Helvetica",
-        "fontSize": 16,
-        "color": "#717171",
-        "wrapText": false,
-        "className": "",
-        "value": "payload",
-        "valueType": "msg",
-        "x": 900,
-        "y": 300,
-        "wires": []
-    },
-    {
-        "id": "txt_rev_total",
-        "type": "ui-text",
-        "z": "tab_extras",
-        "group": "grp_revenue",
-        "order": 2,
-        "width": 0,
-        "height": 0,
-        "name": "",
-        "label": "Doanh thu",
-        "format": "{{msg.payload}}",
-        "layout": "row-spread",
-        "style": true,
-        "font": "Helvetica",
-        "fontSize": 28,
-        "color": "#717171",
-        "wrapText": false,
-        "className": "",
-        "value": "payload",
-        "valueType": "msg",
-        "x": 900,
-        "y": 340,
-        "wires": []
-    },
-    {
-        "id": "inj_prime",
-        "type": "inject",
-        "z": "tab_extras",
-        "name": "khi khởi động",
-        "props": [
-            {
-                "p": "payload"
-            }
-        ],
-        "repeat": "",
-        "crontab": "",
-        "once": true,
-        "onceDelay": "2",
-        "topic": "",
-        "payload": "",
-        "payloadType": "date",
-        "x": 150,
-        "y": 300,
-        "wires": [
-            [
-                "fn_prime"
-            ]
-        ]
-    },
-    {
-        "id": "fn_prime",
-        "type": "function",
-        "z": "tab_extras",
-        "name": "nạp lại doanh thu",
-        "func": "// The order history is persisted, so after a restart the widgets must show it\n// again instead of staying blank until the next checkout.\n// Outputs: 1 order count today, 2 revenue today, 3 recent orders table.\nconst core = global.get('checkoutCore');\nconst demoId = env.get('DEVICE_ID') || 'checkout01';\nconst shown = (global.get('orders') || []).filter((o) => o.deviceId === demoId);\nconst today = core.revenueToday(shown, new Date().toISOString());\nreturn [\n    { payload: String(today.count) },\n    { payload: core.formatVnd(today.total) },\n    { payload: shown.slice(0, 10).map(core.orderRow) },\n];\n",
-        "outputs": 3,
-        "timeout": 0,
-        "noerr": 0,
-        "initialize": "",
-        "finalize": "",
-        "libs": [],
-        "x": 400,
-        "y": 300,
-        "wires": [
-            [
-                "txt_rev_count"
-            ],
-            [
-                "txt_rev_total"
-            ],
-            [
-                "lo_extras_orders"
-            ]
-        ],
-        "info": ""
-    },
-    {
-        "id": "lo_log_extras",
-        "type": "link out",
-        "z": "tab_extras",
-        "name": "log",
-        "mode": "link",
-        "links": [
-            "li_log"
-        ],
-        "x": 900,
-        "y": 200,
-        "wires": []
-    },
-    {
-        "id": "lo_extras_orders",
-        "type": "link out",
-        "z": "tab_extras",
-        "name": "orders table",
-        "mode": "link",
-        "links": [
-            "li_dash_orders"
-        ],
-        "x": 900,
-        "y": 240,
-        "wires": []
-    },
-    {
-        "id": "lo_extras_toast",
-        "type": "link out",
-        "z": "tab_extras",
-        "name": "toast",
-        "mode": "link",
-        "links": [
-            "li_dash_toast"
-        ],
-        "x": 900,
-        "y": 380,
-        "wires": []
+  {
+    "id": "cfg_hivemq_tls",
+    "type": "tls-config",
+    "name": "HiveMQ TLS",
+    "cert": "",
+    "key": "",
+    "ca": "",
+    "certname": "",
+    "keyname": "",
+    "caname": "",
+    "servername": "",
+    "verifyservercert": true,
+    "alpnprotocol": ""
+  },
+  {
+    "id": "cfg_hivemq",
+    "type": "mqtt-broker",
+    "name": "HiveMQ Cloud",
+    "broker": "${HIVEMQ_HOST}",
+    "port": "8883",
+    "tls": "cfg_hivemq_tls",
+    "clientid": "${NODE_RED_CLIENT_ID}",
+    "autoConnect": true,
+    "usetls": true,
+    "protocolVersion": "4",
+    "keepalive": "30",
+    "cleansession": true,
+    "autoUnsubscribe": true,
+    "birthTopic": "",
+    "birthQos": "0",
+    "birthRetain": "false",
+    "birthPayload": "",
+    "birthMsg": {},
+    "closeTopic": "smartcheckout/sys/middleware/status",
+    "closeQos": "1",
+    "closeRetain": "true",
+    "closePayload": "{\"online\":false}",
+    "closeMsg": {},
+    "willTopic": "smartcheckout/sys/middleware/status",
+    "willQos": "1",
+    "willRetain": "true",
+    "willPayload": "{\"online\":false}",
+    "willMsg": {},
+    "userProps": "",
+    "sessionExpiry": ""
+  },
+  {
+    "id": "ui_base",
+    "type": "ui-base",
+    "name": "N18 / Basket Checkout",
+    "path": "/dashboard",
+    "appIcon": "",
+    "includeClientData": true,
+    "acceptsClientConfig": [
+      "ui-notification",
+      "ui-control"
+    ],
+    "showPathInSidebar": false,
+    "headerContent": "page",
+    "navigationStyle": "default",
+    "titleBarStyle": "default",
+    "showReconnectNotification": true,
+    "notificationDisplayTime": 1,
+    "showDisconnectNotification": true,
+    "allowInstall": false
+  },
+  {
+    "id": "ui_theme",
+    "type": "ui-theme",
+    "name": "N18",
+    "colors": {
+      "surface": "#ffffff",
+      "primary": "#d71920",
+      "bgPage": "#f3f2ee",
+      "groupBg": "#ffffff",
+      "groupOutline": "#dedbd4"
+    },
+    "sizes": {
+      "density": "default",
+      "pagePadding": "12px",
+      "groupGap": "12px",
+      "groupBorderRadius": "4px",
+      "widgetGap": "12px"
     }
+  },
+  {
+    "id": "http_telegram",
+    "type": "http request",
+    "z": "tab_receipt",
+    "name": "Telegram sendMessage",
+    "method": "POST",
+    "ret": "obj",
+    "paytoqs": "ignore",
+    "url": "",
+    "tls": "",
+    "persist": false,
+    "proxy": "",
+    "insecureHTTPParser": false,
+    "authType": "",
+    "senderr": false,
+    "headers": [],
+    "x": 640,
+    "y": 120,
+    "wires": [
+      [
+        "chg_strip_url"
+      ]
+    ]
+  },
+  {
+    "id": "chg_strip_url",
+    "type": "change",
+    "z": "tab_receipt",
+    "name": "xóa URL và header",
+    "rules": [
+      {
+        "t": "delete",
+        "p": "url",
+        "pt": "msg"
+      },
+      {
+        "t": "delete",
+        "p": "responseUrl",
+        "pt": "msg"
+      },
+      {
+        "t": "delete",
+        "p": "redirectList",
+        "pt": "msg"
+      },
+      {
+        "t": "delete",
+        "p": "headers",
+        "pt": "msg"
+      }
+    ],
+    "action": "",
+    "property": "",
+    "from": "",
+    "to": "",
+    "reg": false,
+    "x": 640,
+    "y": 180,
+    "wires": [
+      [
+        "fn_extras_result"
+      ]
+    ]
+  },
+  {
+    "id": "fn_extras_result",
+    "type": "function",
+    "z": "tab_receipt",
+    "name": "kết quả gửi hóa đơn",
+    "func": "// Runs after the URL, redirect list and headers have been deleted, so nothing\n// here can carry the bot token. Transport errors arrive here too (the HTTP node\n// sends them downstream rather than to a catch node) and their text can quote\n// the request URL, so the reason is redacted before it is logged.\n// Outputs: 1 log, 2 dashboard toast.\nconst core = global.get('checkoutCore');\nconst deviceId = msg.deviceId || 'unknown';\nconst orderId = msg.orderId || 'unknown';\n\nconst body = msg.payload;\nif (body && body.ok === true) {\n    return [{ deviceId: deviceId, event: 'RECEIPT_SENT', fields: { orderId: orderId } }, null];\n}\n\nconst reason = core.redactSecrets((body && (body.description || body.error_code)) || msg.statusCode || body || 'unknown');\nreturn [\n    { deviceId: deviceId, event: 'RECEIPT_FAILED', fields: { orderId: orderId, reason: reason } },\n    { payload: 'Không gửi được hóa đơn Telegram: ' + reason },\n];\n",
+    "outputs": 2,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 640,
+    "y": 240,
+    "wires": [
+      [
+        "fn_log"
+      ],
+      []
+    ],
+    "info": ""
+  },
+  {
+    "id": "tab_bulk",
+    "type": "tab",
+    "label": "Canonical checkout",
+    "disabled": false,
+    "info": "Configured-device ingress -> immutable transition -> CAS commit -> projections and internal side effects. Broker request and checkout mutation inputs are disabled."
+  },
+  {
+    "id": "tab_dashboard",
+    "type": "tab",
+    "label": "Customer and operations",
+    "disabled": false
+  },
+  {
+    "id": "tab_receipt",
+    "type": "tab",
+    "label": "Committed receipts",
+    "disabled": false
+  },
+  {
+    "id": "tab_logging",
+    "type": "tab",
+    "label": "Logging",
+    "disabled": false
+  },
+  {
+    "id": "in_inventory",
+    "type": "mqtt in",
+    "z": "tab_bulk",
+    "name": "smartcheckout/+/inventory",
+    "topic": "smartcheckout/+/inventory",
+    "qos": "1",
+    "datatype": "utf8",
+    "broker": "cfg_hivemq",
+    "nl": false,
+    "rap": true,
+    "rh": 0,
+    "inputs": 0,
+    "x": 170,
+    "y": 80,
+    "wires": [
+      [
+        "fn_bulk_dispatch"
+      ]
+    ]
+  },
+  {
+    "id": "in_rfid",
+    "type": "mqtt in",
+    "z": "tab_bulk",
+    "name": "smartcheckout/+/rfid",
+    "topic": "smartcheckout/+/rfid",
+    "qos": "1",
+    "datatype": "utf8",
+    "broker": "cfg_hivemq",
+    "nl": false,
+    "rap": true,
+    "rh": 0,
+    "inputs": 0,
+    "x": 170,
+    "y": 125,
+    "wires": [
+      [
+        "fn_bulk_dispatch"
+      ]
+    ]
+  },
+  {
+    "id": "in_sensor",
+    "type": "mqtt in",
+    "z": "tab_bulk",
+    "name": "smartcheckout/+/sensor",
+    "topic": "smartcheckout/+/sensor",
+    "qos": "1",
+    "datatype": "utf8",
+    "broker": "cfg_hivemq",
+    "nl": false,
+    "rap": true,
+    "rh": 0,
+    "inputs": 0,
+    "x": 170,
+    "y": 170,
+    "wires": [
+      [
+        "fn_bulk_dispatch"
+      ]
+    ]
+  },
+  {
+    "id": "in_status",
+    "type": "mqtt in",
+    "z": "tab_bulk",
+    "name": "smartcheckout/+/status",
+    "topic": "smartcheckout/+/status",
+    "qos": "1",
+    "datatype": "utf8",
+    "broker": "cfg_hivemq",
+    "nl": false,
+    "rap": true,
+    "rh": 0,
+    "inputs": 0,
+    "x": 170,
+    "y": 215,
+    "wires": [
+      [
+        "fn_bulk_dispatch"
+      ]
+    ]
+  },
+  {
+    "id": "in_mode",
+    "type": "mqtt in",
+    "z": "tab_bulk",
+    "name": "smartcheckout/+/mode",
+    "topic": "smartcheckout/+/mode",
+    "qos": "1",
+    "datatype": "utf8",
+    "broker": "cfg_hivemq",
+    "nl": false,
+    "rap": true,
+    "rh": 0,
+    "inputs": 0,
+    "x": 170,
+    "y": 260,
+    "wires": [
+      [
+        "fn_bulk_dispatch"
+      ]
+    ]
+  },
+  {
+    "id": "in_session",
+    "type": "mqtt in",
+    "z": "tab_bulk",
+    "name": "smartcheckout/+/session",
+    "topic": "smartcheckout/+/session",
+    "qos": "1",
+    "datatype": "utf8",
+    "broker": "cfg_hivemq",
+    "nl": false,
+    "rap": true,
+    "rh": 0,
+    "inputs": 0,
+    "x": 170,
+    "y": 305,
+    "wires": [
+      [
+        "fn_bulk_dispatch"
+      ]
+    ]
+  },
+  {
+    "id": "in_cart",
+    "type": "mqtt in",
+    "z": "tab_bulk",
+    "name": "smartcheckout/+/cart",
+    "topic": "smartcheckout/+/cart",
+    "qos": "1",
+    "datatype": "utf8",
+    "broker": "cfg_hivemq",
+    "nl": false,
+    "rap": true,
+    "rh": 0,
+    "inputs": 0,
+    "x": 170,
+    "y": 350,
+    "wires": [
+      [
+        "fn_bulk_dispatch"
+      ]
+    ]
+  },
+  {
+    "id": "fn_bulk_dispatch",
+    "type": "function",
+    "z": "tab_bulk",
+    "name": "canonical transition and CAS commit",
+    "func": "return global.get('bulkRuntime').dispatch(msg,global);",
+    "outputs": 4,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 530,
+    "y": 180,
+    "wires": [
+      [
+        "out_bulk"
+      ],
+      [
+        "fn_receipt"
+      ],
+      [
+        "fn_split_views"
+      ],
+      [
+        "fn_log"
+      ]
+    ]
+  },
+  {
+    "id": "out_bulk",
+    "type": "mqtt out",
+    "z": "tab_bulk",
+    "name": "revisioned projections / ephemeral effects",
+    "topic": "",
+    "qos": "",
+    "retain": "",
+    "respTopic": "",
+    "contentType": "",
+    "userProps": "",
+    "correl": "",
+    "expiry": "",
+    "broker": "cfg_hivemq",
+    "x": 860,
+    "y": 100,
+    "wires": []
+  },
+  {
+    "id": "tick_bulk",
+    "type": "inject",
+    "z": "tab_bulk",
+    "name": "expiry / UI refresh",
+    "props": [
+      {
+        "p": "tick",
+        "v": "true",
+        "vt": "bool"
+      }
+    ],
+    "repeat": "1",
+    "crontab": "",
+    "once": true,
+    "onceDelay": 0.2,
+    "topic": "",
+    "x": 180,
+    "y": 440,
+    "wires": [
+      [
+        "fn_bulk_dispatch"
+      ]
+    ]
+  },
+  {
+    "id": "broker_state",
+    "type": "status",
+    "z": "tab_bulk",
+    "name": "MQTT readiness",
+    "scope": [
+      "in_inventory"
+    ],
+    "x": 180,
+    "y": 500,
+    "wires": [
+      [
+        "fn_broker_state",
+        "fn_announce"
+      ]
+    ]
+  },
+  {
+    "id": "fn_broker_state",
+    "type": "function",
+    "z": "tab_bulk",
+    "name": "broker generation",
+    "func": "return {brokerState:msg.status};",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 440,
+    "y": 500,
+    "wires": [
+      [
+        "fn_bulk_dispatch"
+      ]
+    ]
+  },
+  {
+    "id": "ui_page_customer",
+    "type": "ui-page",
+    "name": "Thanh toán",
+    "ui": "ui_base",
+    "path": "/checkout",
+    "icon": "shopping_bag",
+    "layout": "grid",
+    "theme": "ui_theme",
+    "breakpoints": [
+      {
+        "name": "Default",
+        "px": 0,
+        "cols": 3
+      },
+      {
+        "name": "Tablet",
+        "px": 576,
+        "cols": 6
+      },
+      {
+        "name": "Small Desktop",
+        "px": 768,
+        "cols": 9
+      },
+      {
+        "name": "Desktop",
+        "px": 1024,
+        "cols": 12
+      }
+    ],
+    "order": 1,
+    "visible": "true",
+    "disabled": "false"
+  },
+  {
+    "id": "ui_page_operations",
+    "type": "ui-page",
+    "name": "Vận hành",
+    "ui": "ui_base",
+    "path": "/operations",
+    "icon": "settings",
+    "layout": "grid",
+    "theme": "ui_theme",
+    "breakpoints": [
+      {
+        "name": "Default",
+        "px": 0,
+        "cols": 3
+      },
+      {
+        "name": "Tablet",
+        "px": 576,
+        "cols": 6
+      },
+      {
+        "name": "Small Desktop",
+        "px": 768,
+        "cols": 9
+      },
+      {
+        "name": "Desktop",
+        "px": 1024,
+        "cols": 12
+      }
+    ],
+    "order": 2,
+    "visible": "true",
+    "disabled": "false"
+  },
+  {
+    "id": "grp_customer",
+    "type": "ui-group",
+    "name": "Basket checkout",
+    "page": "ui_page_customer",
+    "width": 12,
+    "height": 1,
+    "order": 1,
+    "showTitle": false,
+    "visible": "true",
+    "disabled": "false",
+    "groupType": "default"
+  },
+  {
+    "id": "grp_operations",
+    "type": "ui-group",
+    "name": "Operations",
+    "page": "ui_page_operations",
+    "width": 12,
+    "height": 1,
+    "order": 1,
+    "showTitle": false,
+    "visible": "true",
+    "disabled": "false",
+    "groupType": "default"
+  },
+  {
+    "id": "grp_history",
+    "type": "ui-group",
+    "name": "Đơn hàng và doanh thu",
+    "page": "ui_page_operations",
+    "width": 12,
+    "height": 1,
+    "order": 2,
+    "showTitle": false,
+    "visible": "true",
+    "disabled": "false",
+    "groupType": "default"
+  },
+  {
+    "id": "tpl_customer",
+    "type": "ui-template",
+    "z": "tab_dashboard",
+    "group": "grp_customer",
+    "page": "",
+    "ui": "",
+    "name": "Customer checkout",
+    "order": 1,
+    "width": 0,
+    "height": 0,
+    "head": "",
+    "format": "\n<template>\n  <main class=\"n18-checkout\">\n    <header class=\"n18-header\"><div class=\"n18-brand\">N18<span>SMART CHECKOUT</span></div><span class=\"n18-connection\">{{ connected ? '● Máy đọc sẵn sàng' : '○ Đang chờ máy đọc' }}</span></header>\n    <ol class=\"n18-progress\" aria-label=\"Các bước thanh toán\"><li v-for=\"(label,index) in steps\" :key=\"label\" :class=\"{active:index === step}\" :aria-current=\"index === step ? 'step' : undefined\"><b>{{ index + 1 }}</b>{{ label }}</li></ol>\n    <section class=\"n18-intro\" aria-live=\"polite\" aria-atomic=\"true\"><p class=\"n18-eyebrow\">THANH TOÁN TẠI KHAY · {{ customer.mode || 'BULK' }}</p><span class=\"n18-state\" data-testid=\"customer-state\">{{ customer.state || 'SYSTEM_LOADING' }}</span><h1>{{ copy.title }}</h1><p data-testid=\"customer-notice\">{{ customer.notice || customer.instruction || copy.instruction }}</p><p v-if=\"customer.attentionReason\" class=\"n18-attention\">! {{ customer.attentionReason }}</p></section>\n    <div class=\"n18-layout\"><section class=\"n18-basket\" aria-labelledby=\"basket-title\"><div class=\"n18-section-head\"><h2 id=\"basket-title\">Giỏ hàng của bạn</h2><span><b data-testid=\"customer-total-qty\">{{ quantity }}</b> sản phẩm</span></div>\n      <div v-if=\"!items.length\" class=\"n18-empty\"><span aria-hidden=\"true\">▱</span><h3>{{ customer.state === 'SUCCESS' ? 'Cảm ơn bạn đã mua sắm' : 'Sẵn sàng khi bạn sẵn sàng' }}</h3><p>{{ customer.state === 'SUCCESS' ? 'Bạn có thể lấy sản phẩm và bắt đầu giỏ hàng tiếp theo.' : 'Đặt toàn bộ sản phẩm vào khay, sau đó nhấn Place Basket trên máy đọc.' }}</p></div>\n      <ul v-else class=\"n18-items\"><li v-for=\"(item,index) in items\" :key=\"index\"><div class=\"n18-item-mark\" aria-hidden=\"true\">N18</div><div class=\"n18-item-detail\"><h3>{{ item.name || item.productName || item.sku || 'Sản phẩm' }}</h3><p>{{ [item.color,item.size].filter(Boolean).join(' · ') }}</p><p>{{ money(item.unitPrice ?? item.price) }} / sản phẩm · SL {{ item.quantity ?? item.qty ?? 1 }}</p></div><strong>{{ money(item.subtotal ?? item.total ?? (item.unitPrice ?? item.price ?? 0) * (item.quantity ?? item.qty ?? 1)) }}</strong></li></ul>\n    </section><aside class=\"n18-summary\" aria-labelledby=\"summary-title\"><p class=\"n18-eyebrow\">KIỂM TRA & XÁC NHẬN</p><h2 id=\"summary-title\">Tổng thanh toán</h2><strong class=\"n18-total\" data-testid=\"customer-total\">{{ money(customer.total) }}</strong><p class=\"n18-payment-note\">Thanh toán mô phỏng · Không thu tiền thực tế</p><button class=\"n18-primary\" data-testid=\"customer-checkout\" :disabled=\"customer.canCheckout !== true || !tokens.checkout\" @click=\"act('checkout')\">Xác nhận thanh toán <span aria-hidden=\"true\">→</span></button><button class=\"n18-secondary\" data-testid=\"customer-restart\" :disabled=\"customer.canRestart === false || !tokens.restart\" @click=\"act('restart')\">Làm lại</button><div v-if=\"customer.receipt\" class=\"n18-receipt\" role=\"status\"><b>✓ Thanh toán mô phỏng thành công</b><p>Mã đơn hàng</p><strong data-testid=\"customer-order-id\">{{ customer.receipt.orderId || customer.receipt.id || customer.receipt }}</strong></div><p class=\"n18-help\">Cần hỗ trợ? Vui lòng liên hệ nhân viên tại quầy.</p></aside></div>\n    <footer class=\"n18-footer\">N18 · Một chiếc khay. Trọn giỏ hàng.</footer>\n  </main>\n</template>\n<script>\nexport default {\n  computed: {\n    customer(){ return this.msg?.payload?.customer || {} }, tokens(){ return this.msg?.payload?.tokens || {} },\n    items(){ return Array.isArray(this.customer.items) ? this.customer.items : [] }, quantity(){ return this.customer.totalQty ?? this.items.reduce((sum,item)=>sum + Number(item.quantity ?? item.qty ?? 1),0) },\n    connected(){ return !['SYSTEM_LOADING','DEVICE_OFFLINE','MODE_SYNCING'].includes(this.customer.state || 'SYSTEM_LOADING') },\n    steps(){ return ['Đặt khay','Nhận diện','Thanh toán'] }, step(){ return ['CHECKOUT','SUCCESS','READY_TO_PAY','SCANNING'].includes(this.customer.state) ? 2 : this.customer.state === 'IDLE' ? 0 : 1 },\n    copy(){ return ({SYSTEM_LOADING:{title:'Hệ thống đang khởi động',instruction:'Vui lòng chờ trong giây lát.'},DEVICE_OFFLINE:{title:'Máy đọc đang mất kết nối',instruction:'Chờ máy đọc trực tuyến, sau đó đặt lại khay.'},MODE_SYNCING:{title:'Máy đọc đang đồng bộ',instruction:'Vui lòng chờ xác nhận từ máy đọc trước khi thanh toán.'},IDLE:{title:'Đặt toàn bộ sản phẩm vào khay',instruction:'Nhấn Place Basket trên máy đọc để bắt đầu nhận diện.'},STABILIZING:{title:'Đang nhận diện giỏ hàng',instruction:'Giữ nguyên sản phẩm trong khay trong khi hệ thống kiểm tra.'},READY_TO_PAY:{title:'Giỏ hàng đã sẵn sàng',instruction:'Kiểm tra sản phẩm và tổng tiền trước khi xác nhận.'},SCANNING:{title:'Giỏ hàng quét tuần tự đã sẵn sàng',instruction:'Quét đủ sản phẩm, kiểm tra giỏ hàng rồi xác nhận thanh toán.'},NEEDS_ATTENTION:{title:'Cần kiểm tra lại sản phẩm',instruction:'Kiểm tra sản phẩm trong khay, chọn Làm lại rồi nhấn Place Basket.'},CHECKOUT:{title:'Đang hoàn tất',instruction:'Vui lòng chờ xác nhận thanh toán.'},SUCCESS:{title:'Thanh toán mô phỏng thành công',instruction:'Cảm ơn bạn. Vui lòng lấy toàn bộ sản phẩm khỏi khay.'},ABORTED:{title:'Phiên đọc đã hết hạn',instruction:'Chọn Làm lại, đặt sản phẩm vào khay rồi nhấn Place Basket.'}})[this.customer.state] || {title:'Đang chờ hệ thống',instruction:'Vui lòng chờ hoặc liên hệ nhân viên hỗ trợ.'} }\n  },\n  methods:{money(value){return new Intl.NumberFormat('vi-VN',{style:'currency',currency:'VND'}).format(Number(value)||0)},act(action){const token=this.tokens[action]; if(token && (action !== 'checkout' || this.customer.canCheckout === true)) this.send({payload:{action,token}})}}\n}\n</script>\n<style>\n.n18-checkout{--red:#c5282f;--ink:#171717;--muted:#66645f;background:#f5f3ee;color:var(--ink);font:16px/1.5 -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;padding:32px;min-height:80vh}.n18-checkout *{box-sizing:border-box}.n18-header,.n18-section-head{display:flex;align-items:center;justify-content:space-between;gap:16px}.n18-header{border-bottom:2px solid var(--ink);padding-bottom:24px}.n18-brand{font-size:32px;font-weight:900;letter-spacing:-2px}.n18-brand span{display:inline-block;font-size:11px;letter-spacing:2px;margin-left:16px}.n18-connection{font-size:14px}.n18-progress{display:flex;padding:24px 0;list-style:none;gap:32px;margin:0}.n18-progress li{display:flex;align-items:center;gap:8px;color:var(--muted)}.n18-progress b{display:grid;place-items:center;border:1px solid #66645f;width:28px;height:28px;font-size:14px}.n18-progress .active{color:var(--red);font-weight:700}.n18-progress .active b{background:var(--red);color:white;border-color:var(--red)}.n18-eyebrow{font-size:11px;font-weight:750;letter-spacing:1.8px;color:var(--muted);margin:0 0 12px}.n18-state{font-size:11px;letter-spacing:1px}.n18-intro{padding:24px 0 32px}.n18-intro h1{font-size:clamp(28px,3vw,44px);line-height:1.2;font-weight:750;letter-spacing:-1px;margin:8px 0 16px}.n18-intro p:not(.n18-eyebrow){margin:0;max-width:760px}.n18-attention{color:#b42318;padding-top:12px}.n18-layout{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(280px,1fr);gap:24px;align-items:start}.n18-basket,.n18-summary{background:white;border:1px solid #dedbd4;padding:24px;border-radius:3px}.n18-section-head{border-bottom:1px solid #dedbd4;padding-bottom:20px}.n18-checkout h2{font-size:20px;margin:0}.n18-section-head span{font-size:14px;color:var(--muted)}.n18-items{list-style:none;padding:0;margin:0}.n18-items li{display:flex;gap:16px;align-items:center;padding:24px 0;border-bottom:1px solid #e9e6e0}.n18-items li:last-child{border:0;padding-bottom:0}.n18-item-mark{width:48px;height:64px;background:#f5f3ee;display:grid;place-items:center;font-size:12px;font-weight:800;flex-shrink:0}.n18-item-detail{min-width:0;flex:1}.n18-item-detail h3{font-size:16px;margin:0 0 4px;overflow-wrap:anywhere}.n18-item-detail p{font-size:14px;margin:0;color:var(--muted)}.n18-items strong{white-space:nowrap;font-size:16px}.n18-empty{padding:48px 16px;text-align:center;color:var(--muted)}.n18-empty>span{font-size:64px;line-height:1}.n18-empty h3{font-size:18px;color:var(--ink);margin:16px 0 8px}.n18-empty p{max-width:360px;margin:0 auto}.n18-total{display:block;font-size:clamp(26px,3vw,40px);letter-spacing:-1px;margin:16px 0 8px;overflow-wrap:anywhere}.n18-payment-note{font-size:13px;color:var(--muted);margin:0 0 24px}.n18-checkout button{font:inherit;min-height:48px;width:100%;padding:12px 16px;border-radius:3px;cursor:pointer;font-weight:700}.n18-primary{display:flex;justify-content:space-between;gap:8px;background:var(--red);border:1px solid var(--red);color:white}.n18-secondary{background:white;border:1px solid #171717;margin-top:12px;color:var(--ink)}.n18-checkout button:disabled{background:#e9e6e0;border-color:#dedbd4;color:#66645f;cursor:not-allowed}.n18-checkout button:focus-visible{outline:3px solid #171717;outline-offset:4px}.n18-help{font-size:13px;color:var(--muted);border-top:1px solid #dedbd4;margin:24px 0 0;padding-top:20px}.n18-receipt{margin-top:24px;background:#eef6f1;color:#17623e;padding:16px;overflow-wrap:anywhere}.n18-receipt p{font-size:13px;margin:12px 0 4px}.n18-footer{font-size:12px;color:var(--muted);padding-top:32px;letter-spacing:1px}@media(max-width:700px){.n18-checkout{padding:20px 16px}.n18-header{align-items:flex-start}.n18-brand span{display:block;margin:4px 0 0;font-size:9px;letter-spacing:1px}.n18-connection{font-size:12px;max-width:140px;text-align:right}.n18-progress{gap:16px;font-size:12px}.n18-progress b{width:24px;height:24px}.n18-layout{grid-template-columns:minmax(0,1fr);gap:16px}.n18-basket,.n18-summary{padding:20px 16px}.n18-items li{gap:12px;flex-wrap:wrap}.n18-items strong{margin-left:auto}.n18-section-head{align-items:flex-start}.n18-intro{padding:16px 0 24px}}@media(prefers-reduced-motion:reduce){.n18-checkout *{animation:none!important;transition:none!important}}\n</style>",
+    "storeOutMessages": false,
+    "passthru": false,
+    "resendOnRefresh": true,
+    "templateScope": "local",
+    "className": "",
+    "x": 740,
+    "y": 120,
+    "wires": [
+      [
+        "fn_customer_action"
+      ]
+    ]
+  },
+  {
+    "id": "tpl_operations",
+    "type": "ui-template",
+    "z": "tab_dashboard",
+    "group": "grp_operations",
+    "page": "",
+    "ui": "",
+    "name": "Operations",
+    "order": 1,
+    "width": 0,
+    "height": 0,
+    "head": "",
+    "format": "\n<template><main class=\"n18-ops\"><header><p>N18 / OPERATIONS</p><h1>Điều hành quầy thanh toán</h1><p>Chẩn đoán và khôi phục thiết bị · Khu vực dành cho nhân viên</p></header><p class=\"ops-notice\" role=\"status\" aria-live=\"polite\">{{ ops.notice || ops.instruction || 'Các thao tác áp dụng cho bản chụp hiện tại. Nếu giỏ hàng thay đổi, vui lòng kiểm tra lại.' }}</p><div class=\"ops-grid\"><section><h2>Trạng thái phiên</h2><dl><div><dt>Thiết bị</dt><dd>{{ ops.deviceId || '—' }}</dd></div><div><dt>Trạng thái</dt><dd data-testid=\"operations-state\">{{ ops.state || 'SYSTEM_LOADING' }}</dd></div><div><dt>Chế độ</dt><dd data-testid=\"operations-mode\">{{ ops.mode || '—' }}</dd></div><div><dt>Mode epoch</dt><dd data-testid=\"operations-mode-epoch\">{{ ops.modeEpoch ?? ops.epoch ?? '—' }}</dd></div><div><dt>Phiên đọc</dt><dd data-testid=\"operations-session-id\">{{ ops.sessionId || '—' }}</dd></div><div><dt>Revision</dt><dd data-testid=\"operations-revision\">{{ ops.revision ?? '—' }}</dd></div><div><dt>Boot ID</dt><dd>{{ ops.bootId || ops.acknowledgedBootId || '—' }}</dd></div><div><dt>Connection ID</dt><dd>{{ ops.connectionId || ops.acknowledgedConnectionId || '—' }}</dd></div><div><dt>Xác nhận chế độ</dt><dd>{{ ops.modeAcknowledged === true ? 'Đã đồng bộ' : 'Chờ xác nhận' }}</dd></div><div><dt>Thẻ trong khay</dt><dd>{{ ops.tagCount ?? '—' }}</dd></div><div><dt>Hết hạn</dt><dd>{{ ops.expiresAt || '—' }}</dd></div><div><dt>Lần cuối trực tuyến</dt><dd>{{ ops.lastSeen || '—' }}</dd></div><div><dt>Firmware</dt><dd>{{ ops.firmware || '—' }}</dd></div></dl></section><section><h2>Điều khiển thiết bị</h2><p>Đổi chế độ sẽ xóa giỏ hàng hiện tại. Khách cần đặt lại khay sau khi máy đọc đồng bộ.</p><div class=\"ops-actions\"><button :disabled=\"!tokens.set_mode_BULK\" @click=\"pendingMode='BULK'\">Chuyển BULK</button><button :disabled=\"!tokens.set_mode_LEGACY\" @click=\"pendingMode='LEGACY'\">Chuyển LEGACY</button></div><div v-if=\"pendingMode\" class=\"ops-confirm\" role=\"group\" aria-label=\"Xác nhận đổi chế độ\"><p>Xóa giỏ hàng và chuyển sang {{ pendingMode }}?</p><button @click=\"setMode\">Xác nhận đổi chế độ</button><button @click=\"pendingMode=null\">Hủy</button></div><div class=\"ops-actions\"><button :disabled=\"!tokens.ping\" @click=\"act('ping')\">Ping máy đọc</button><button :disabled=\"!tokens.beep\" @click=\"act('beep')\">Phát âm báo</button></div><hr><h3>Khôi phục quản trị</h3><p>Hard reset xóa phiên hiện tại, tăng epoch và yêu cầu đồng bộ mới. Các đơn hàng đã hoàn tất được giữ lại.</p><button class=\"ops-danger\" :disabled=\"!tokens.hard_reset\" @click=\"confirmReset=true\">Hard reset…</button><div v-if=\"confirmReset\" class=\"ops-confirm\" role=\"group\" aria-label=\"Xác nhận hard reset\"><p>Xác nhận khôi phục máy đọc và xóa phiên hiện tại?</p><button class=\"ops-danger\" @click=\"act('hard_reset');confirmReset=false\">Xác nhận hard reset</button><button @click=\"confirmReset=false\">Hủy</button></div></section><section><h2>Cảnh báo & EPC chưa xác định</h2><p v-if=\"ops.attentionReason\">{{ ops.attentionReason }}</p><ul v-if=\"unknown.length\"><li v-for=\"(entry,index) in unknown\" :key=\"index\">{{ typeof entry === 'string' ? entry : entry.epc || entry.reason }}</li></ul><p v-else>Không có EPC chưa xác định.</p><ul><li v-for=\"(entry,index) in alerts\" :key=\"index\">{{ typeof entry === 'string' ? entry : entry.message || entry.reason }}</li></ul><p>Kiểm tra thẻ và danh mục; cho khách chọn Làm lại trước khi đặt khay mới.</p></section><section><h2>Tình trạng kết nối</h2><dl><div v-for=\"(value,key) in health\" :key=\"key\"><dt>{{ key }}</dt><dd>{{ typeof value === 'object' ? JSON.stringify(value) : value }}</dd></div></dl><p v-if=\"!Object.keys(health).length\">Đang chờ thông tin kết nối.</p></section></div></main></template>\n<script>export default {data(){return {pendingMode:null,confirmReset:false}},computed:{ops(){return this.msg?.payload?.operations || {}},tokens(){return this.msg?.payload?.tokens || {}},unknown(){return Array.isArray(this.ops.unknownEpcs) ? this.ops.unknownEpcs : []},alerts(){return Array.isArray(this.ops.alerts) ? this.ops.alerts : []},health(){return this.ops.health && typeof this.ops.health === 'object' ? this.ops.health : {}}},methods:{act(action,mode){const token=this.tokens[mode ? 'set_mode_'+mode : action];if(token)this.send({payload:{action,token}})},setMode(){if(this.pendingMode)this.act('set_mode',this.pendingMode);this.pendingMode=null}}}</script>\n<style>.n18-ops{font:16px/1.5 -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#f5f3ee;color:#171717;padding:32px}.n18-ops *{box-sizing:border-box}.n18-ops header{border-bottom:2px solid #171717;padding-bottom:24px}.n18-ops header>p:first-child{font-size:12px;letter-spacing:2px;font-weight:750}.n18-ops h1{font-size:32px;margin:8px 0}.n18-ops h2{font-size:20px;margin:0 0 20px}.n18-ops h3{font-size:18px}.ops-notice{border-left:4px solid #a45d00;background:#fff;padding:16px;margin:24px 0;overflow-wrap:anywhere}.ops-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px}.ops-grid section{background:white;border:1px solid #dedbd4;padding:24px;border-radius:3px;min-width:0}.n18-ops dl{margin:0}.n18-ops dl>div{display:grid;grid-template-columns:minmax(120px,1fr) minmax(0,1.4fr);gap:16px;padding:10px 0;border-bottom:1px solid #e9e6e0}.n18-ops dt{color:#66645f}.n18-ops dd{margin:0;overflow-wrap:anywhere;font-weight:600}.n18-ops p,.n18-ops li{overflow-wrap:anywhere}.ops-actions{display:flex;flex-wrap:wrap;gap:12px;margin:20px 0}.n18-ops button{font:inherit;font-weight:650;border:1px solid #171717;background:white;color:#171717;border-radius:3px;min-height:48px;min-width:44px;padding:12px 16px;cursor:pointer}.n18-ops button:disabled{color:#66645f;background:#e9e6e0;border-color:#dedbd4;cursor:not-allowed}.n18-ops button:focus-visible{outline:3px solid #171717;outline-offset:4px}.n18-ops .ops-danger{color:#b42318;border-color:#b42318}.ops-confirm{border:1px solid #a45d00;padding:16px;margin:20px 0;background:#fffaf0}.ops-confirm button{margin:0 8px 8px 0}.n18-ops hr{border:0;border-top:1px solid #dedbd4;margin:24px 0}@media(max-width:700px){.n18-ops{padding:20px 16px}.ops-grid{grid-template-columns:minmax(0,1fr);gap:16px}.ops-grid section{padding:20px 16px}.n18-ops h1{font-size:26px}.n18-ops dl>div{grid-template-columns:minmax(100px,1fr) minmax(0,1.4fr);gap:8px}}@media(prefers-reduced-motion:reduce){.n18-ops *{animation:none!important;transition:none!important}}</style>",
+    "storeOutMessages": false,
+    "passthru": false,
+    "resendOnRefresh": true,
+    "templateScope": "local",
+    "className": "",
+    "x": 740,
+    "y": 220,
+    "wires": [
+      [
+        "fn_operations_action"
+      ]
+    ]
+  },
+  {
+    "id": "fn_customer_action",
+    "type": "function",
+    "z": "tab_dashboard",
+    "name": "customer token boundary",
+    "func": "if(!['checkout','restart'].includes(msg.payload?.action)) return null; if(!msg._client?.socketId) return null; return {actionInput:true,payload:msg.payload};",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 1040,
+    "y": 120,
+    "wires": [
+      [
+        "fn_bulk_dispatch"
+      ]
+    ]
+  },
+  {
+    "id": "fn_operations_action",
+    "type": "function",
+    "z": "tab_dashboard",
+    "name": "operations token boundary",
+    "func": "if(!['set_mode','hard_reset','ping','beep','restart'].includes(msg.payload?.action)) return null; if(!msg._client?.socketId) return null; return {actionInput:true,payload:msg.payload};",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 1040,
+    "y": 220,
+    "wires": [
+      [
+        "fn_bulk_dispatch"
+      ]
+    ]
+  },
+  {
+    "id": "fn_split_views",
+    "type": "function",
+    "z": "tab_dashboard",
+    "name": "separate customer / diagnostic projections",
+    "func": "const p=msg.payload;const {checkout,restart,...operatorTokens}=p.tokens;return [{payload:{customer:p.customer,tokens:{checkout,restart}}},{payload:{operations:p.operations,tokens:operatorTokens}}];",
+    "outputs": 2,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 440,
+    "y": 160,
+    "wires": [
+      [
+        "tpl_customer"
+      ],
+      [
+        "tpl_operations",
+        "tpl_history"
+      ]
+    ]
+  },
+  {
+    "id": "tpl_history",
+    "type": "ui-template",
+    "z": "tab_dashboard",
+    "group": "grp_history",
+    "page": "",
+    "ui": "",
+    "name": "History and revenue",
+    "order": 1,
+    "width": 0,
+    "height": 0,
+    "head": "",
+    "format": "<template><section class=\"n18-history\"><h2>Đơn hàng hôm nay</h2><p>{{ msg?.payload?.operations?.revenue?.count || 0 }} đơn · {{ money(msg?.payload?.operations?.revenue?.total || 0) }}</p><div style=\"overflow-x:auto\"><table><thead><tr><th>Mã đơn</th><th>Thời gian</th><th>Số lượng</th><th>Tổng tiền</th></tr></thead><tbody><tr v-for=\"o in msg?.payload?.operations?.orders || []\" :key=\"o.orderId\"><td>{{ o.orderId }}</td><td>{{ time(o.ts) }}</td><td>{{ o.totalQty }}</td><td>{{ money(o.total) }}</td></tr></tbody></table></div><h3>Sự kiện gần đây</h3><ul><li v-for=\"(e,i) in (msg?.payload?.operations?.history || []).slice(-20).reverse()\" :key=\"i\">{{ time(e.ts) }} · {{ e.event }}</li></ul></section></template><script>export default {methods:{money(v){return new Intl.NumberFormat('vi-VN',{style:'currency',currency:'VND'}).format(v)},time(v){return v?new Date(v).toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'}):'—'}}}</script><style scoped>.n18-history{padding:24px}table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:12px;border-bottom:1px solid #ddd}th{font-size:12px;text-transform:uppercase}li{padding:4px 0}</style>",
+    "storeOutMessages": false,
+    "passthru": false,
+    "resendOnRefresh": true,
+    "templateScope": "local",
+    "className": "",
+    "x": 740,
+    "y": 320,
+    "wires": [
+      []
+    ]
+  },
+  {
+    "id": "fn_receipt",
+    "type": "function",
+    "z": "tab_receipt",
+    "name": "send claimed committed receipt",
+    "func": "const core=global.get('checkoutCore'), order=msg.payload;\nconst token=env.get('TELEGRAM_BOT_TOKEN'), chat=env.get('TELEGRAM_CHAT_ID');\nif(!token||!chat) return [null,{deviceId:order.deviceId,event:'RECEIPT_SKIPPED',fields:{orderId:order.orderId,reason:'not_configured'}}];\nreturn [{orderId:order.orderId,deviceId:order.deviceId,requestTimeout:5000,url:'https://api.telegram.org/bot'+token+'/sendMessage',payload:{chat_id:chat,text:core.formatReceipt(order),parse_mode:'HTML'}},null];",
+    "outputs": 2,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 280,
+    "y": 120,
+    "wires": [
+      [
+        "http_telegram"
+      ],
+      [
+        "fn_log"
+      ]
+    ]
+  },
+  {
+    "id": "fn_log",
+    "type": "function",
+    "z": "tab_logging",
+    "name": "redacted bounded event history",
+    "func": "const core=global.get('checkoutCore');const line=core.logLine(msg.deviceId,msg.event,msg.fields||{},new Date().toISOString());const h=global.get('history','memory')||{};h[line.deviceId]=[...(h[line.deviceId]||[]),line].slice(-50);global.set('history',h,'memory');return {payload:JSON.stringify(line)};",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 300,
+    "y": 120,
+    "wires": [
+      [
+        "file_events"
+      ]
+    ]
+  },
+  {
+    "id": "file_events",
+    "type": "file",
+    "z": "tab_logging",
+    "name": "events.jsonl",
+    "filename": "/data/logs/events.jsonl",
+    "filenameType": "str",
+    "appendNewline": true,
+    "createDir": true,
+    "overwriteFile": "false",
+    "encoding": "none",
+    "x": 600,
+    "y": 120,
+    "wires": [
+      []
+    ]
+  },
+  {
+    "id": "fn_announce",
+    "type": "function",
+    "z": "tab_bulk",
+    "name": "announce instance",
+    "func": "if(msg.status?.fill!=='green') return null;return {topic:'smartcheckout/sys/middleware/status',payload:JSON.stringify({online:true,instance:env.get('NODE_RED_INSTANCE'),host:env.get('HOSTNAME')}),qos:1,retain:true};",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 440,
+    "y": 560,
+    "wires": [
+      [
+        "out_bulk"
+      ]
+    ]
+  }
 ]

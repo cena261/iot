@@ -10,7 +10,11 @@
 
 // One rendered screen from the middleware (topic `display`).
 struct DisplayMessage {
-  char type[20];
+  char type[24];
+  char sessionId[32];
+  char orderId[64];
+  uint64_t modeEpoch;
+  uint64_t revision;
   char line1[17];
   char line2[17];
   char led[8];
@@ -18,12 +22,25 @@ struct DisplayMessage {
   uint32_t holdMs;
 };
 
+struct ModeMessage { char mode[8]; uint64_t modeEpoch; };
+
 class MqttLink {
  public:
   using CommandHandler = void (*)(const char *command);
   using DisplayHandler = void (*)(const DisplayMessage &message);
 
-  void begin(CommandHandler commandHandler, DisplayHandler displayHandler);
+  using ModeHandler = void (*)(const ModeMessage &message);
+  using LinkHandler = void (*)();
+  void begin(CommandHandler commandHandler, DisplayHandler displayHandler,
+             ModeHandler modeHandler, LinkHandler linkHandler);
+  bool synchronized() const { return linkUp_ && modeKnown_; }
+  bool bulk() const { return strcmp(mode_, "BULK") == 0; }
+  uint64_t epoch() const { return modeEpoch_; }
+  const char *bootId() const { return bootId_; }
+  const char *connectionId() const { return connectionId_; }
+  void setSession(const char *session) { strlcpy(sessionId_, session, sizeof(sessionId_)); }
+  bool publishInventory(const char *session, uint8_t cycle, const char *const *epcs,
+                        size_t count, uint32_t sequence, uint32_t inputMs);
   void loop();
 
   bool publishRfid(const char *uid, uint32_t sequence, uint32_t inputMs);
@@ -50,11 +67,21 @@ class MqttLink {
   WiFiClientSecure tlsClient_;
   PubSubClient client_{tlsClient_};
   CommandHandler commandHandler_ = nullptr;
+  ModeHandler modeHandler_ = nullptr;
+  LinkHandler linkHandler_ = nullptr;
+  char bootId_[9] = {};
+  char connectionId_[9] = {};
+  char mode_[8] = "BULK";
+  char sessionId_[32] = {};
+  uint64_t modeEpoch_ = 0;
+  bool modeKnown_ = false;
+  bool modeReceived_ = false;
   DisplayHandler displayHandler_ = nullptr;
   uint32_t nextAttemptAt_ = 0;
   uint32_t retryDelayMs_ = 1000;
   uint32_t reconnects_ = 0;
   uint32_t connectedAt_ = 0;
+  uint32_t lastStatusAt_ = 0;
   uint32_t lastWifiRetryAt_ = 0;
   bool wifiReady_ = false;
   bool timeReady_ = false;

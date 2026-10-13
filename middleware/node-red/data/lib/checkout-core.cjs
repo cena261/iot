@@ -379,3 +379,6 @@ module.exports = {
   revenueToday,
   ORDER_HISTORY_LIMIT,
 };
+
+// The canonical inventory state boundary supersedes broker request mutations.
+Object.assign(module.exports, require('./inventory-core.cjs'));

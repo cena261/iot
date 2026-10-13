@@ -3,50 +3,455 @@
   "author": "Smart Checkout Topic 51",
   "editor": "wokwi",
   "parts": [
-    { "type": "board-esp32-devkit-v1", "id": "esp32", "top": 0, "left": 0, "attrs": {} },
-
-    { "type": "board-mfrc522", "id": "rfid1", "top": 0, "left": 201.6, "attrs": { "uid": "A1:B2:C3:D4" } },
-
-    { "type": "wokwi-lcd1602", "id": "lcd1", "top": 259.2, "left": 124.8, "attrs": { "pins": "i2c", "i2cAddress": "0x27" } },
-
-    { "type": "wokwi-pushbutton", "id": "confirmButton", "top": -57.6, "left": -172.8, "attrs": { "color": "blue", "label": "Confirm", "bounce": "0" } },
-    { "type": "wokwi-pushbutton", "id": "irSensor", "top": -134.4, "left": -172.8, "attrs": { "color": "yellow", "label": "IR", "bounce": "0" } },
-    { "type": "wokwi-led", "id": "ledGreen", "top": 0, "left": -163.2, "attrs": { "color": "green" } },
-    { "type": "wokwi-resistor", "id": "resGreen", "top": 96, "left": -172.8, "rotate": 90, "attrs": { "value": "220" } },
-    { "type": "wokwi-led", "id": "ledRed", "top": 163.2, "left": -163.2, "attrs": { "color": "red" } },
-    { "type": "wokwi-resistor", "id": "resRed", "top": 259.2, "left": -172.8, "rotate": 90, "attrs": { "value": "220" } },
-    { "type": "wokwi-buzzer", "id": "buzzer1", "top": 326.4, "left": -172.8, "attrs": { "volume": "0.1" } }
+    {
+      "type": "board-esp32-devkit-v1",
+      "id": "esp32",
+      "top": 0,
+      "left": 0,
+      "attrs": {}
+    },
+    {
+      "type": "board-mfrc522",
+      "id": "rfid1",
+      "top": 0,
+      "left": 201.6,
+      "attrs": {
+        "uid": "A1:B2:C3:D4",
+        "label": "Legacy RFID"
+      }
+    },
+    {
+      "type": "wokwi-lcd1602",
+      "id": "lcd1",
+      "top": 259.2,
+      "left": 124.8,
+      "attrs": {
+        "pins": "i2c",
+        "i2cAddress": "0x27"
+      }
+    },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "confirmButton",
+      "top": -57.6,
+      "left": -172.8,
+      "attrs": {
+        "color": "blue",
+        "label": "Confirm",
+        "bounce": "0"
+      }
+    },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "irSensor",
+      "top": -134.4,
+      "left": -172.8,
+      "attrs": {
+        "color": "yellow",
+        "label": "Place Basket / IR",
+        "bounce": "0"
+      }
+    },
+    {
+      "type": "wokwi-led",
+      "id": "ledGreen",
+      "top": 0,
+      "left": -163.2,
+      "attrs": {
+        "color": "green"
+      }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "resGreen",
+      "top": 96,
+      "left": -172.8,
+      "rotate": 90,
+      "attrs": {
+        "value": "220"
+      }
+    },
+    {
+      "type": "wokwi-led",
+      "id": "ledRed",
+      "top": 163.2,
+      "left": -163.2,
+      "attrs": {
+        "color": "red"
+      }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "resRed",
+      "top": 259.2,
+      "left": -172.8,
+      "rotate": 90,
+      "attrs": {
+        "value": "220"
+      }
+    },
+    {
+      "type": "wokwi-buzzer",
+      "id": "buzzer1",
+      "top": 326.4,
+      "left": -172.8,
+      "attrs": {
+        "volume": "0.1"
+      }
+    },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "tag1",
+      "top": -270,
+      "left": 0,
+      "attrs": {
+        "label": "1 AIRism A",
+        "color": "green",
+        "bounce": "0"
+      }
+    },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "tag2",
+      "top": -270,
+      "left": 160,
+      "attrs": {
+        "label": "2 AIRism B",
+        "color": "green",
+        "bounce": "0"
+      }
+    },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "tag3",
+      "top": -270,
+      "left": 320,
+      "attrs": {
+        "label": "3 Linen",
+        "color": "green",
+        "bounce": "0"
+      }
+    },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "tag4",
+      "top": -190,
+      "left": 0,
+      "attrs": {
+        "label": "4 Chino",
+        "color": "green",
+        "bounce": "0"
+      }
+    },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "tag5",
+      "top": -190,
+      "left": 160,
+      "attrs": {
+        "label": "5 Cotton socks",
+        "color": "green",
+        "bounce": "0"
+      }
+    },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "tag6",
+      "top": -190,
+      "left": 320,
+      "attrs": {
+        "label": "6 Unknown tag",
+        "color": "red",
+        "bounce": "0"
+      }
+    }
   ],
   "connections": [
-    [ "rfid1:3.3V", "esp32:3V3", "red", [ "h-28.8", "v-76.8" ] ],
-    [ "rfid1:GND", "esp32:GND.2", "black", [ "h-19.2", "v-48" ] ],
-    [ "rfid1:RST", "esp32:RX2", "purple", [ "h-9.6", "v-19.2" ] ],
-    [ "rfid1:SDA", "esp32:D5", "orange", [ "h-38.4", "v57.6" ] ],
-    [ "rfid1:SCK", "esp32:D18", "yellow", [ "h-48", "v57.6" ] ],
-    [ "rfid1:MISO", "esp32:D19", "cyan", [ "h-57.6", "v48" ] ],
-    [ "rfid1:MOSI", "esp32:D23", "limegreen", [ "h-67.2", "v105.6" ] ],
-
-    [ "lcd1:SDA", "esp32:D21", "blue", [ "h-19.2" ] ],
-    [ "lcd1:SCL", "esp32:D22", "cyan", [ "h-28.8" ] ],
-    [ "lcd1:VCC", "esp32:VIN", "red", [ "h-153.6", "v-124.8" ] ],
-    [ "lcd1:GND", "esp32:GND.1", "black", [ "h-134.4", "v-124.8" ] ],
-
-    [ "confirmButton:1.r", "esp32:D32", "blue", [ "h19.2", "v105.6" ] ],
-    [ "irSensor:1.r", "esp32:D33", "orange", [ "h28.8", "v67.2" ] ],
-    [ "irSensor:2.l", "esp32:GND.1", "black", [ "h-19.2", "v278.4", "h211.2" ] ],
-    [ "ledGreen:A", "esp32:D25", "green", [ "h38.4" ] ],
-    [ "ledGreen:C", "resGreen:1", "black", [ "v19.2" ] ],
-    [ "ledRed:A", "esp32:D26", "red", [ "h38.4" ] ],
-    [ "ledRed:C", "resRed:1", "black", [ "v19.2" ] ],
-    [ "buzzer1:1", "esp32:D27", "purple", [ "h57.6" ] ],
-
-    [ "confirmButton:2.l", "resGreen:2", "black", [ "h-28.8", "v163.2" ] ],
-    [ "resGreen:2", "resRed:2", "black", [ "h-57.6", "v96" ] ],
-    [ "resRed:2", "buzzer1:2", "black", [ "h-57.6", "v76.8" ] ],
-    [ "buzzer1:2", "esp32:GND.1", "black", [ "v9.6", "h76.8" ] ],
-
-    [ "esp32:TX0", "$serialMonitor:RX", "", [] ],
-    [ "esp32:RX0", "$serialMonitor:TX", "", [] ]
+    [
+      "rfid1:3.3V",
+      "esp32:3V3",
+      "red",
+      [
+        "h-28.8",
+        "v-76.8"
+      ]
+    ],
+    [
+      "rfid1:GND",
+      "esp32:GND.2",
+      "black",
+      [
+        "h-19.2",
+        "v-48"
+      ]
+    ],
+    [
+      "rfid1:RST",
+      "esp32:RX2",
+      "purple",
+      [
+        "h-9.6",
+        "v-19.2"
+      ]
+    ],
+    [
+      "rfid1:SDA",
+      "esp32:D5",
+      "orange",
+      [
+        "h-38.4",
+        "v57.6"
+      ]
+    ],
+    [
+      "rfid1:SCK",
+      "esp32:D18",
+      "yellow",
+      [
+        "h-48",
+        "v57.6"
+      ]
+    ],
+    [
+      "rfid1:MISO",
+      "esp32:D19",
+      "cyan",
+      [
+        "h-57.6",
+        "v48"
+      ]
+    ],
+    [
+      "rfid1:MOSI",
+      "esp32:D23",
+      "limegreen",
+      [
+        "h-67.2",
+        "v105.6"
+      ]
+    ],
+    [
+      "lcd1:SDA",
+      "esp32:D21",
+      "blue",
+      [
+        "h-19.2"
+      ]
+    ],
+    [
+      "lcd1:SCL",
+      "esp32:D22",
+      "cyan",
+      [
+        "h-28.8"
+      ]
+    ],
+    [
+      "lcd1:VCC",
+      "esp32:VIN",
+      "red",
+      [
+        "h-153.6",
+        "v-124.8"
+      ]
+    ],
+    [
+      "lcd1:GND",
+      "esp32:GND.1",
+      "black",
+      [
+        "h-134.4",
+        "v-124.8"
+      ]
+    ],
+    [
+      "confirmButton:1.r",
+      "esp32:D32",
+      "blue",
+      [
+        "h19.2",
+        "v105.6"
+      ]
+    ],
+    [
+      "irSensor:1.r",
+      "esp32:D33",
+      "orange",
+      [
+        "h28.8",
+        "v67.2"
+      ]
+    ],
+    [
+      "irSensor:2.l",
+      "esp32:GND.1",
+      "black",
+      [
+        "h-19.2",
+        "v278.4",
+        "h211.2"
+      ]
+    ],
+    [
+      "ledGreen:A",
+      "esp32:D25",
+      "green",
+      [
+        "h38.4"
+      ]
+    ],
+    [
+      "ledGreen:C",
+      "resGreen:1",
+      "black",
+      [
+        "v19.2"
+      ]
+    ],
+    [
+      "ledRed:A",
+      "esp32:D26",
+      "red",
+      [
+        "h38.4"
+      ]
+    ],
+    [
+      "ledRed:C",
+      "resRed:1",
+      "black",
+      [
+        "v19.2"
+      ]
+    ],
+    [
+      "buzzer1:1",
+      "esp32:D27",
+      "purple",
+      [
+        "h57.6"
+      ]
+    ],
+    [
+      "confirmButton:2.l",
+      "resGreen:2",
+      "black",
+      [
+        "h-28.8",
+        "v163.2"
+      ]
+    ],
+    [
+      "resGreen:2",
+      "resRed:2",
+      "black",
+      [
+        "h-57.6",
+        "v96"
+      ]
+    ],
+    [
+      "resRed:2",
+      "buzzer1:2",
+      "black",
+      [
+        "h-57.6",
+        "v76.8"
+      ]
+    ],
+    [
+      "buzzer1:2",
+      "esp32:GND.1",
+      "black",
+      [
+        "v9.6",
+        "h76.8"
+      ]
+    ],
+    [
+      "esp32:TX0",
+      "$serialMonitor:RX",
+      "",
+      []
+    ],
+    [
+      "esp32:RX0",
+      "$serialMonitor:TX",
+      "",
+      []
+    ],
+    [
+      "tag1:1.r",
+      "esp32:D2",
+      "green",
+      []
+    ],
+    [
+      "tag1:2.l",
+      "esp32:GND.1",
+      "black",
+      []
+    ],
+    [
+      "tag2:1.r",
+      "esp32:D4",
+      "green",
+      []
+    ],
+    [
+      "tag2:2.l",
+      "esp32:GND.1",
+      "black",
+      []
+    ],
+    [
+      "tag3:1.r",
+      "esp32:D13",
+      "green",
+      []
+    ],
+    [
+      "tag3:2.l",
+      "esp32:GND.1",
+      "black",
+      []
+    ],
+    [
+      "tag4:1.r",
+      "esp32:D14",
+      "green",
+      []
+    ],
+    [
+      "tag4:2.l",
+      "esp32:GND.1",
+      "black",
+      []
+    ],
+    [
+      "tag5:1.r",
+      "esp32:D15",
+      "green",
+      []
+    ],
+    [
+      "tag5:2.l",
+      "esp32:GND.1",
+      "black",
+      []
+    ],
+    [
+      "tag6:1.r",
+      "esp32:TX2",
+      "green",
+      []
+    ],
+    [
+      "tag6:2.l",
+      "esp32:GND.1",
+      "black",
+      []
+    ]
   ],
   "dependencies": {}
 }

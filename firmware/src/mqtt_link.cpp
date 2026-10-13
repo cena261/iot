@@ -10,6 +10,8 @@
 
 #include "ca_cert.h"
 #include "config.h"
+#include "inventory_codec.h"
+#include <esp_system.h>
 
 namespace {
 constexpr uint32_t MIN_VALID_EPOCH = 1700000000UL;
@@ -41,7 +43,9 @@ MqttLink *MqttLink::instance_ = nullptr;
 // Configures the TLS/MQTT client and starts the Wi-Fi association. Nothing
 // blocks here; the connection is made from loop().
 void MqttLink::begin(CommandHandler commandHandler,
-                     DisplayHandler displayHandler) {
+                     DisplayHandler displayHandler, ModeHandler modeHandler, LinkHandler linkHandler) {
+  modeHandler_ = modeHandler; linkHandler_ = linkHandler;
+  snprintf(bootId_, sizeof(bootId_), "%08lX", static_cast<unsigned long>(esp_random()));
   commandHandler_ = commandHandler;
   displayHandler_ = displayHandler;
   instance_ = this;
@@ -67,9 +71,13 @@ void MqttLink::loop() {
 
   if (client_.connected()) {
     client_.loop();
+    if (modeReceived_ && millis()-lastStatusAt_ >= 20000) publishStatus();
     if (dropRequested_) {
       dropRequested_ = false;
       linkUp_ = false;
+      modeKnown_ = false;
+      modeReceived_ = false;
+      if (linkHandler_) linkHandler_();
       client_.disconnect();
       nextAttemptAt_ = millis();
     }
@@ -79,6 +87,9 @@ void MqttLink::loop() {
   if (linkUp_) {
     // The broker or the network closed a working session.
     linkUp_ = false;
+      modeKnown_ = false;
+      modeReceived_ = false;
+      if (linkHandler_) linkHandler_();
     Serial.printf("MQTT_DOWN|rc=%d|\n", client_.state());
     nextAttemptAt_ = millis();
   }
@@ -95,6 +106,9 @@ void MqttLink::serviceWifiAndTime() {
       timeReady_ = false;
       if (linkUp_) {
         linkUp_ = false;
+      modeKnown_ = false;
+      modeReceived_ = false;
+      if (linkHandler_) linkHandler_();
         client_.disconnect();
         Serial.printf("MQTT_DOWN|rc=%d|\n", MQTT_CONNECTION_LOST);
       }
@@ -126,14 +140,20 @@ void MqttLink::attemptConnect() {
   char statusTopic[96];
   char commandTopic[96];
   char displayTopic[96];
-  char offlinePayload[96];
+  char offlinePayload[192];
+  char modeTopic[96];
+  modeKnown_ = false;
+      modeReceived_ = false;
+  if (linkHandler_) linkHandler_();
+  snprintf(connectionId_, sizeof(connectionId_), "%08lX", static_cast<unsigned long>(esp_random()));
+  buildTopic(modeTopic, sizeof(modeTopic), "mode");
   snprintf(clientId, sizeof(clientId), "n18-%s", AppConfig::DEVICE_ID_VALUE);
   buildTopic(statusTopic, sizeof(statusTopic), "status");
   buildTopic(commandTopic, sizeof(commandTopic), "command");
   buildTopic(displayTopic, sizeof(displayTopic), "display");
   snprintf(offlinePayload, sizeof(offlinePayload),
-           "{\"deviceId\":\"%s\",\"online\":false}",
-           AppConfig::DEVICE_ID_VALUE);
+           "{\"deviceId\":\"%s\",\"bootId\":\"%s\",\"connectionId\":\"%s\",\"online\":false}",
+           AppConfig::DEVICE_ID_VALUE, bootId_, connectionId_);
 
   const bool connected = client_.connect(
       clientId, AppConfig::MQTT_USER_VALUE, AppConfig::MQTT_PASS_VALUE,
@@ -146,6 +166,7 @@ void MqttLink::attemptConnect() {
 
   client_.subscribe(commandTopic, 1);
   client_.subscribe(displayTopic, 1);
+  client_.subscribe(modeTopic, 1);
   if (connectedOnce_) ++reconnects_;
   connectedOnce_ = true;
   linkUp_ = true;
@@ -169,11 +190,14 @@ bool MqttLink::publishRfid(const char *uid, uint32_t sequence,
                            uint32_t inputMs) {
   JsonDocument document;
   document["deviceId"] = AppConfig::DEVICE_ID_VALUE;
+  document["bootId"] = bootId_;
+  document["connectionId"] = connectionId_;
+  document["modeEpoch"] = modeEpoch_;
   document["uid"] = uid;
   document["seq"] = sequence;
   document["ms"] = inputMs;
   document["ts"] = static_cast<uint32_t>(time(nullptr));
-  char payload[256];
+  char payload[512];
   serializeJson(document, payload, sizeof(payload));
   return publishJson("rfid", payload, false);
 }
@@ -182,12 +206,16 @@ bool MqttLink::publishSensor(const char *type, int value, uint32_t sequence,
                              uint32_t inputMs) {
   JsonDocument document;
   document["deviceId"] = AppConfig::DEVICE_ID_VALUE;
+  document["bootId"] = bootId_;
+  document["connectionId"] = connectionId_;
+  document["modeEpoch"] = modeEpoch_;
   document["type"] = type;
   document["value"] = value;
+  if (bulk() && strcmp(type, "button") == 0) document["sessionId"] = sessionId_;
   document["seq"] = sequence;
   document["ms"] = inputMs;
   document["ts"] = static_cast<uint32_t>(time(nullptr));
-  char payload[256];
+  char payload[512];
   serializeJson(document, payload, sizeof(payload));
   return publishJson("sensor", payload, false);
 }
@@ -196,12 +224,16 @@ bool MqttLink::publishSensor(const char *type, const char *value,
                              uint32_t sequence, uint32_t inputMs) {
   JsonDocument document;
   document["deviceId"] = AppConfig::DEVICE_ID_VALUE;
+  document["bootId"] = bootId_;
+  document["connectionId"] = connectionId_;
+  document["modeEpoch"] = modeEpoch_;
   document["type"] = type;
   document["value"] = value;
+  if (bulk() && strcmp(type, "button") == 0) document["sessionId"] = sessionId_;
   document["seq"] = sequence;
   document["ms"] = inputMs;
   document["ts"] = static_cast<uint32_t>(time(nullptr));
-  char payload[256];
+  char payload[512];
   serializeJson(document, payload, sizeof(payload));
   return publishJson("sensor", payload, false);
 }
@@ -209,14 +241,21 @@ bool MqttLink::publishSensor(const char *type, const char *value,
 void MqttLink::publishStatus() {
   JsonDocument document;
   document["deviceId"] = AppConfig::DEVICE_ID_VALUE;
+  document["bootId"] = bootId_;
+  document["connectionId"] = connectionId_;
+  document["modeEpoch"] = modeEpoch_;
   document["online"] = true;
+  document["mode"] = mode_;
   document["fw"] = AppConfig::FW_VERSION;
   document["ip"] = WiFi.localIP().toString();
   document["rssi"] = WiFi.RSSI();
   document["uptimeS"] = millis() / 1000;
-  char payload[256];
+  char payload[512];
   serializeJson(document, payload, sizeof(payload));
   if (publishJson("status", payload, true)) {
+    lastStatusAt_ = millis();
+    modeKnown_ = modeReceived_;
+    Serial.printf("MODE_SYNC|boot=%s|conn=%s|mode=%s|epoch=%llu|ms=%lu|\n", bootId_,connectionId_,mode_,modeEpoch_,static_cast<unsigned long>(millis()));
     Serial.println("TX|status|online=1|");
   }
 }
@@ -237,6 +276,7 @@ void MqttLink::receiveThunk(char *topic, byte *payload, unsigned int length) {
 // display type/led/beep, printable ASCII without '|' (the serial separator)
 // and an integer holdMs; anything else is reported as RX_INVALID.
 void MqttLink::receive(char *topic, byte *payload, unsigned int length) {
+  if (length > 1536) { printInvalid(topic); return; }
   JsonDocument document;
   const DeserializationError error = deserializeJson(document, payload, length);
   if (error) {
@@ -246,6 +286,32 @@ void MqttLink::receive(char *topic, byte *payload, unsigned int length) {
 
   const char *leaf = strrchr(topic, '/');
   leaf = leaf == nullptr ? topic : leaf + 1;
+  if (strcmp(leaf, "mode") == 0) {
+    const char *mode = document["mode"] | "";
+    const char *id = document["deviceId"] | "";
+    const JsonVariantConst epochValue = document["modeEpoch"];
+    const JsonVariantConst revisionValue = document["revision"];
+    const uint64_t epoch = epochValue.as<uint64_t>();
+    bool fieldsValid = document.size() == 5 && document["schema"].as<int>() == 1;
+    for (JsonPairConst pair : document.as<JsonObjectConst>()) {
+      const char *key = pair.key().c_str();
+      if (strcmp(key,"schema") && strcmp(key,"deviceId") && strcmp(key,"mode") && strcmp(key,"modeEpoch") && strcmp(key,"revision")) fieldsValid = false;
+    }
+    if (!fieldsValid || strcmp(id, AppConfig::DEVICE_ID_VALUE) ||
+        (strcmp(mode,"BULK") && strcmp(mode,"LEGACY")) ||
+        !epochValue.is<uint64_t>() || epoch > 9007199254740990ULL ||
+        !revisionValue.is<uint64_t>() || revisionValue.as<uint64_t>() > 9007199254740990ULL ||
+        (modeKnown_ && (epoch < modeEpoch_ || (epoch == modeEpoch_ && strcmp(mode,mode_))))) {
+      printInvalid(topic); return;
+    }
+    const bool changed = !modeKnown_ || epoch != modeEpoch_ || strcmp(mode,mode_);
+    modeEpoch_ = epoch; strlcpy(mode_,mode,sizeof(mode_));
+    if (changed) { sessionId_[0] = 0; ModeMessage message = {}; strlcpy(message.mode,mode_,sizeof(message.mode)); message.modeEpoch=epoch; if(modeHandler_) modeHandler_(message); }
+    modeKnown_ = false;
+    modeReceived_ = true;
+    publishStatus();
+    return;
+  }
   if (strcmp(leaf, "command") == 0) {
     const char *command = document["cmd"].as<const char *>();
     if (command == nullptr || command[0] == '\0') {
@@ -260,7 +326,8 @@ void MqttLink::receive(char *topic, byte *payload, unsigned int length) {
     static const char *const TYPES[] = {
         "READY",       "PRODUCT_ADDED", "UNKNOWN_ITEM", "DUPLICATE",
         "EMPTY_CART",  "CHECKOUT_OK",   "CART_CLEARED", "TAG_TIMEOUT",
-        "INFO",
+        "INFO", "INVENTORY_START", "BASKET_READY", "INVENTORY_ERROR",
+        "EMPTY_BASKET", "SESSION_EXPIRED",
     };
     static const char *const LEDS[] = {"green", "red", "off"};
     static const char *const BEEPS[] = {"ok", "error", "none"};
@@ -281,7 +348,20 @@ void MqttLink::receive(char *topic, byte *payload, unsigned int length) {
       return;
     }
 
+    if ((!modeKnown_ || strcmp(document["bootId"] | "",bootId_) ||
+        strcmp(document["connectionId"] | "",connectionId_) ||
+        !document["modeEpoch"].is<uint64_t>() || document["modeEpoch"].as<uint64_t>() != modeEpoch_)) { printInvalid(topic); return; }
+    if (!document["revision"].is<uint64_t>() || document["revision"].as<uint64_t>() > 9007199254740990ULL) { printInvalid(topic); return; }
+    const char *session = document["sessionId"] | "";
+    const char *order = document["orderId"] | "";
+    if (strlen(session) >= 32 || strlen(order) >= 64 || !isDisplayText(order) ||
+        (bulk() && strcmp(type,"BASKET_READY") == 0 && strlen(session) != 21) ||
+        (strcmp(type,"CHECKOUT_OK") == 0 && order[0] == 0)) { printInvalid(topic); return; }
     DisplayMessage message = {};
+    message.revision = document["revision"].as<uint64_t>();
+    strlcpy(message.sessionId, document["sessionId"] | "", sizeof(message.sessionId));
+    strlcpy(message.orderId, document["orderId"] | "", sizeof(message.orderId));
+    message.modeEpoch = document["modeEpoch"] | 0ULL;
     strlcpy(message.type, type, sizeof(message.type));
     strlcpy(message.line1, line1, sizeof(message.line1));
     strlcpy(message.line2, line2, sizeof(message.line2));
@@ -313,4 +393,16 @@ void MqttLink::printInvalid(const char *topic) const {
   const char *leaf = strrchr(topic, '/');
   leaf = leaf == nullptr ? topic : leaf + 1;
   Serial.printf("RX_INVALID|topic=%s|\n", leaf);
+}
+
+bool MqttLink::publishInventory(const char *session, uint8_t cycle,
+ const char *const *epcs, size_t count, uint32_t sequence, uint32_t inputMs) {
+  if (!synchronized() || !bulk()) return false;
+  char payload[1024];
+  if (!InventoryCodec::build(payload,sizeof(payload),AppConfig::DEVICE_ID_VALUE,
+      bootId_,connectionId_,modeEpoch_,session,cycle,epcs,count,sequence,inputMs,
+      static_cast<uint32_t>(time(nullptr)))) {
+    Serial.println("TX_REJECTED|inventory|reason=payload-boundary|"); return false;
+  }
+  return publishJson("inventory",payload,false);
 }

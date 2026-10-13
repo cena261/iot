@@ -1,0 +1,6 @@
+{
+  "AIRISM-TEE": {"name":"Áo thun AIRism", "price":249000},
+  "LINEN-SHIRT": {"name":"Áo sơ mi Linen", "price":599000},
+  "CHINO-PANTS": {"name":"Quần Chino", "price":799000},
+  "COTTON-SOCKS": {"name":"Tất Cotton", "price":99000}
+}

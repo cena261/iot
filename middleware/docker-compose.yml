@@ -25,6 +25,7 @@ services:
       DEVICE_ID: ${DEVICE_ID:-checkout01}
       # Abandoned-cart rule (R6): idle seconds before a SCANNING cart is cleared.
       CART_IDLE_TIMEOUT_S: ${CART_IDLE_TIMEOUT_S:-300}
+      CHECKOUT_SUCCESS_HOLD_MS: ${CHECKOUT_SUCCESS_HOLD_MS:-5000}
       # Telegram receipt (main branch only); empty means the receipt step is skipped.
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}

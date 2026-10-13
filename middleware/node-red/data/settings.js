@@ -64,6 +64,8 @@ module.exports = {
   },
   functionGlobalContext: {
     checkoutCore: require('./lib/checkout-core.cjs'),
+    bulkOrchestration: require('./lib/bulk-orchestration.cjs'),
+    bulkRuntime: require('./lib/bulk-orchestration.cjs').createRuntime(),
   },
   functionExternalModules: false,
   editorTheme: {
