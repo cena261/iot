@@ -3,7 +3,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 
-const BASE = 'http://127.0.0.1:1880';
+const BASE = process.env.TEST_BASE_URL || 'http://127.0.0.1:1880';
 const SOCKET = `${BASE}/dashboard/socket.io/?EIO=4&transport=polling`;
 function basic(user, pass) {
   return { Authorization: `Basic ${Buffer.from(`${user}:${pass}`).toString('base64')}` };
@@ -26,14 +26,11 @@ async function namespaceConnect(headers) {
 
 describe('dashboard authentication', () => {
   test('page without login is refused', async () => {
-    const response = await fetch(`${BASE}/dashboard`);
-    assert.equal(response.status, 401);
+    for(const route of ['/dashboard/checkout','/dashboard/operations']) assert.equal((await fetch(BASE+route)).status,401);
   });
 
   test('page with login is served', async () => {
-    const response = await fetch(`${BASE}/dashboard`, { headers: AUTH });
-    assert.equal(response.status, 200);
-    assert.match(await response.text(), /id="app"/);
+    for(const route of ['/dashboard/checkout','/dashboard/operations']) {const response=await fetch(BASE+route,{headers:AUTH});assert.equal(response.status,200);assert.match(await response.text(),/id="app"/);}
   });
 
   test('socket namespace connect without login is rejected', async () => {

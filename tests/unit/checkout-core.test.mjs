@@ -150,14 +150,12 @@ test('nextOrderId increments within a day and restarts on a new date', () => {
   assert.equal(nextDay.orderId, 'ORD-20260922-0001');
 });
 
-test('validateEvent accepts well-formed device events', () => {
-  assert.deepEqual(
-    core.validateEvent('smartcheckout/test01/rfid', { deviceId: 'test01', uid: 'A1B2C3D4', ms: 1 }),
-    { ok: true, deviceId: 'test01', leaf: 'rfid' },
-  );
-  assert.equal(core.validateEvent('smartcheckout/test01/sensor', { type: 'button', value: 'confirm' }).ok, true);
-  assert.equal(core.validateEvent('smartcheckout/test01/request', { action: 'clear' }).ok, true);
-  assert.equal(core.validateEvent('smartcheckout/test01/rfid', { uid: '04112233445566' }).ok, true);
+test('validateEvent accepts current correlated legacy device events and disables broker requests', () => {
+  const fields={deviceId:'test01',bootId:'89ABCDEF',connectionId:'13579BDF',modeEpoch:0,seq:1,ms:1,ts:1791712800};
+  assert.deepEqual(core.validateEvent('smartcheckout/test01/rfid',{...fields,uid:'A1B2C3D4'},['test01']),{ok:true,deviceId:'test01',leaf:'rfid'});
+  assert.equal(core.validateEvent('smartcheckout/test01/sensor',{...fields,type:'button',value:'confirm'},['test01']).ok,true);
+  assert.equal(core.validateEvent('smartcheckout/test01/request',{deviceId:'test01',action:'clear'},['test01']).ok,false);
+  assert.equal(core.validateEvent('smartcheckout/test01/rfid',{...fields,uid:'04112233445566'},['test01']).ok,true);
 });
 
 test('validateEvent rejects malformed events', () => {

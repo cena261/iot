@@ -21,7 +21,9 @@ function parse(buffer) {
 // on subscribe, because it is attached before subscribing. onClose (optional)
 // is called if the connection drops without end() being called.
 export async function connectTester(topics, { onMessage, onClose } = {}) {
-  const client = mqtt.connect({
+  const local=process.env.TEST_MQTT_URL;
+  if(local&&(!/^mqtt:\/\/127\.0\.0\.1:\d+$/.test(local)||process.env.TEST_STACK_ISOLATED!=='1')) throw new Error('Local MQTT test URL requires isolated stack');
+  const client = local ? mqtt.connect(local,{clientId:`n18-local-${process.pid}-${Date.now()}`,clean:true,reconnectPeriod:0,connectTimeout:5000}) : mqtt.connect({
     host: process.env.HIVEMQ_HOST,
     port: Number(process.env.HIVEMQ_PORT || 8883),
     protocol: 'mqtts',

@@ -4,12 +4,17 @@
   "type": "module",
   "scripts": {
     "test:unit": "node --test --test-reporter=tap \"tests/unit/**/*.test.mjs\"",
-    "test:middleware": "node --env-file=.env --test --test-reporter=tap --test-concurrency=1 \"tests/middleware/**/*.test.mjs\"",
-    "test:dashboard": "node --env-file=.env --test --test-reporter=tap \"tests/dashboard/**/*.test.mjs\"",
+    "test:middleware": "node scripts/test-system.mjs \"tests/middleware/*.test.mjs\"",
+    "test:dashboard": "node scripts/test-system.mjs \"tests/dashboard/*.test.mjs\"",
     "test:e2e-assert": "node --test --test-reporter=tap \"tests/e2e/**/*.test.mjs\"",
-    "e2e": "./scripts/e2e.sh"
+    "e2e": "./scripts/e2e.sh",
+    "test:integration": "node --test --test-reporter=tap \"tests/integration/**/*.test.mjs\"",
+    "test:system": "node scripts/test-system.mjs",
+    "test:coverage": "node --test --experimental-test-coverage --test-coverage-lines=80 --test-coverage-branches=80 --test-coverage-functions=80 --test-coverage-include=\"middleware/node-red/data/lib/*.cjs\" \"tests/unit/*.test.mjs\" \"tests/integration/*.test.mjs\"",
+    "test": "npm run test:unit && npm run test:integration && npm run test:e2e-assert && npm run test:system"
   },
   "devDependencies": {
-    "mqtt": "5.16.0"
+    "mqtt": "5.16.0",
+    "playwright": "1.62.1"
   }
 }
