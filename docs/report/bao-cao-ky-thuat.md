@@ -1,120 +1,53 @@
-# Báo cáo kỹ thuật – Quầy thanh toán RFID (Smart Checkout)
+# Báo cáo kỹ thuật · Smart Checkout bulk trên Wokwi
 
-**Đề tài 51 · Nhóm N18** · Đặng Anh Tuấn, Nguyễn Hưng Khánh Tú, Diệp Thái Khang
-Bản nháp tuần 9, cập nhật 2026-09-22. Repo: `https://github.com/cena261/iot` (nhánh `week-03` … `week-10`, `main`).
+Nhóm N18 — Đặng Anh Tuấn, Nguyễn Hưng Khánh Tú, Diệp Thái Khang. Đề tài 51. Bản nháp kỹ thuật cho nhánh `redesign/uniqlo-dayo`, cập nhật 2026-10-11. Chưa phải báo cáo kết quả kiểm thử cuối kỳ.
 
 ## 1. Mục tiêu
 
-Xây dựng mô hình quầy thanh toán tự phục vụ dùng RFID, chứng minh đủ luồng IoT bốn tầng:
+Mô phỏng quầy thanh toán theo giỏ: khách đặt ít nhất năm garment vào khay, một Place Basket tạo inventory, giao diện cho kiểm tra số lượng/tổng và xác nhận một lần. LCD/LED/buzzer phản hồi; hóa đơn mô phỏng, history/revenue và Telegram tùy cấu hình.
 
-```text
-RFID → nhận diện SKU → giỏ hàng → tổng tiền → xác nhận → checkout event
-```
+## 2. Phạm vi và tính trung thực
 
-Yêu cầu bắt buộc theo workbook: có mô phỏng chạy được, đủ bốn tầng Sensing → Network → Middleware → Application, có luồng hai chiều uplink/downlink, có automation thật (không chỉ bật/tắt thủ công) và ít nhất một tình huống cảnh báo/lỗi.
+Sáu selector đại diện EPC đã nằm trong vùng đọc UHF/RAIN. Wokwi chỉ emulates output inventory, không RF/anti-collision. MFRC522 vẫn là một-tag reader trong LEGACY, không được mô tả là đọc đồng thời nhiều garment. Không phần cứng thật, payment gateway hay quản lý tồn kho thương mại.
 
-## 2. Yêu cầu và phạm vi
+## 3. Kiến trúc bốn tầng
 
-**Trong phạm vi:** đọc thẻ RFID, tra cứu sản phẩm, giỏ hàng và tổng tiền, xác nhận thanh toán, phát sinh checkout event, hiển thị LCD/LED/còi, dashboard cho nhân viên, các rule tự động và tình huống lỗi, toàn bộ chạy trên mô phỏng Wokwi.
+Perception: sáu nút selected, Place Basket/IR, Confirm và MFRC522 legacy. Network: ESP32 Wi-Fi, NTP, TLS MQTT HiveMQ. Processing: Node-RED, catalog/tag registry, pure state transition và CAS commit. Application: Dashboard 2.0 Customer/Operations, order history/revenue, Telegram. Downlink MQTT display quay lại LCD/LED/buzzer. Chi tiết tại [architecture](../architecture.md).
 
-**Ngoài phạm vi:** thanh toán thật, QR, đăng nhập nhân viên ngoài xác thực của Node-RED, quản lý tồn kho, mobile app, backend REST riêng, nhận diện ảnh. Phần cứng thật là điểm cộng, không bắt buộc (`docs/project-scope.md`).
+## 4. Dữ liệu và thuật toán
 
-## 3. Thiết kế hệ thống
+EPC uppercase 24 hex nhận diện mỗi chiếc. Registry ánh xạ năm EPC vào bốn SKU; hai EPC AIRism khác nhau cho qty=2. SKU/name/price do catalog middleware sở hữu; products.json UID legacy được giữ riêng.
 
-### 3.1 Kiến trúc bốn tầng
+ESP32 chụp selected set một lần, cycle 1 complete=false rồi cycle 2 complete=true sau >=300 ms. Middleware cần cùng device/boot/connection/epoch/session/signature, seq liên tiếp và deadline 5 s. Giỏ mới thay nguyên tử; unknown/unstable không tạo partial payable cart. Stable empty trở về IDLE. Ready timeout 120 s.
 
-| Tầng | Công nghệ | Vai trò |
-|---|---|---|
-| 1 – Sensing/Physical | Input: MFRC522, nút IR, nút Confirm · Output: LCD1602 I2C, 2 LED, buzzer (mô phỏng Wokwi) | Cảm nhận input, hiển thị phản hồi |
-| 2 – Network/Connectivity | ESP32 DevKit v1, Wi-Fi `Wokwi-GUEST`, MQTT client qua TLS 8883 | Node điều khiển: đọc input, gửi sự kiện, nhận lệnh, điều khiển output |
-| 3 – Middleware | MQTT broker HiveMQ Cloud Serverless + Node-RED 4.1.15 trong Docker, logic thuần `checkout-core.cjs` | Trung chuyển tin nhắn; Product DB, giỏ hàng, 6 rule tự động, tạo đơn, ghi log |
-| 4 – Application | Node-RED Dashboard 2.0 (bắt buộc đăng nhập) | Hiển thị giỏ, tổng tiền, cảnh báo, hóa đơn; điều khiển từ xa |
+Bộ chuẩn kỳ vọng (không phải kết quả đo): AIRism 249.000 đ ×2, Linen 599.000 đ ×1, Chino 799.000 đ ×1, Cotton socks 99.000 đ ×1; tổng **1.995.000 đ**, năm chiếc/bốn dòng.
 
-Cách xếp tầng theo sheet "Chuẩn kiến trúc 4 tầng" và dòng đề tài 51 trong file Excel của môn học: Tầng 2 là "ESP32 + Wi-Fi + MQTT", Tầng 3 là "MQTT Broker + Middleware/Automation engine". Hướng dẫn đề tài 51 xếp ESP32 ở Tầng 1; nhóm theo Excel vì đó là chuẩn dùng chung khi nghiệm thu.
+## 5. Trạng thái và độ tin cậy
 
-Sơ đồ chi tiết, sequence uplink/downlink và sơ đồ triển khai: `docs/architecture.md`. Sơ đồ nối dây: `docs/wiring.md`.
+Canonical `deviceStates` persisted, retained mode/session/cart chỉ projection. Domain IDLE/STABILIZING/READY_TO_PAY/NEEDS_ATTENTION/SCANNING/ABORTED. UI ưu tiên loading/offline/sync/success.
 
-### 3.2 Phân tầng logic
+bootId một boot, connectionId mỗi handshake, modeEpoch middleware, sessionId cycle1, seq uint32 và revision CAS ràng buộc mutation. Same replay no-op; conflict/stale bị chặn. Checkout result cap100, history dedup orderId, tác động chỉ sau winning commit. Reconnect/offline/startup abort và cần live acknowledgement mới + Place Basket mới. Startup rebase lên trên retained floors, không tin payable projection.
 
-ESP32 là "thin edge": chỉ đọc input, publish sự kiện, nhận lệnh và vẽ màn hình. Toàn bộ tra cứu sản phẩm, giỏ hàng, rule và tạo đơn nằm ở Node-RED. Nhờ vậy, đổi giá hay thêm sản phẩm chỉ cần sửa `middleware/node-red/data/products.json` mà không nạp lại firmware, và dashboard với thiết bị luôn nhìn thấy cùng một giỏ hàng.
+LEGACY giữ duplicate window2s, tag timeout5s, abandoned cart timeout cấu hình. Mọi nguồn ingest đều đi qua state boundary; BULK và LEGACY không sửa giỏ đồng thời.
 
-### 3.3 Giao thức MQTT
+## 6. Giao diện và bảo mật
 
-Topic dạng `smartcheckout/{deviceId}/{leaf}`: `rfid`, `sensor`, `status` (uplink); `display`, `command` (downlink); `cart`, `checkout`, `alert`, `request` (ứng dụng). Topic hệ thống `smartcheckout/sys/middleware/status` báo Node-RED nào đang chạy. Retained gồm `cart`, `status` của thiết bị và `sys/middleware/status`. Hợp đồng đầy đủ kèm payload mẫu: `docs/mqtt-topics.md`.
+Customer chỉ thấy sản phẩm/tổng/hướng dẫn/hóa đơn; Operations có EPC diagnostics, generations, mode/reset/ping/beep/history/revenue. Responsive layout, focus-visible, 48px buttons, Vue escaped interpolation. Cả HTTP và socket giữ Basic Auth; hai trang không phải RBAC.
 
-## 4. Thuật toán và automation
+Dashboard server phát random32hex token, single-use TTL120s/cap20 per configured device. Token bind revision/epoch/session/boot/connection/target mode. Browser chỉ action/token <=256bytes. Broker request mutation bị bỏ; checkout topic observation-only. Device allowlist chặn cấp state tùy ý; uplink broker chung vẫn chưa cryptographically authenticated.
 
-### 4.1 Sáu rule ở middleware
+## 7. Hóa đơn và crash boundary
 
-| Rule | Điều kiện | Hành động |
-|---|---|---|
-| R1 – Thẻ lạ | UID không có trong Product DB | Không thêm, giữ nguyên tổng, cảnh báo `UNKNOWN_UID` |
-| R2 – Chống quét trùng | Cùng UID trong < 2000 ms **theo đồng hồ thiết bị** | Bỏ qua, cảnh báo `DUPLICATE_SCAN`; lượt bị chặn không làm mới mốc |
-| R3 – Kiểm tra thanh toán | Nhấn Confirm hoặc nút Thanh toán | Giỏ rỗng → từ chối + cảnh báo; có hàng → mã đơn `ORD-YYYYMMDD-NNNN`, reset giỏ |
-| R4 – IR hết giờ | IR báo có hàng mà 5 s không có thẻ hợp lệ (timer Node-RED chờ 10 s) | Cảnh báo `TAG_TIMEOUT`; quét thẻ kịp, thanh toán hoặc xóa giỏ thì hủy |
-| R5 – Thiết bị offline | Broker gửi LWT `online:false` (tin live) | Cảnh báo `DEVICE_OFFLINE`; tin retained lúc Node-RED khởi động lại chỉ ghi nhận |
-| R6 – Giỏ bỏ dở | Giỏ đang quét, không thao tác quá `CART_IDLE_TIMEOUT_S` (mặc định 300 s) | Xóa giỏ, cảnh báo `CART_ABANDONED` |
+Winning order lưu history/revenue theo ngày Việt Nam và claim receipt attempt trước HTTP Telegram. Khi thiếu cấu hình, log RECEIPT_SKIPPED, không ảnh hưởng order. URL token được strip trước logger, receipt HTML escaped. Asynchronous localfilesystem flushing có cửa sổ mất/trùng external receipt khi abrupt crash, không exactly-once xuyên hệ thống.
 
-Hai lớp bảo vệ chạy ngay trên thiết bị: **E1** – gửi thẻ/Confirm mà 6 s không có phản hồi thì báo `NO RESPONSE / CHECK SERVER`; **E2** – mất MQTT thì từ chối quét ngay (`OFFLINE / PLEASE WAIT`). Chi tiết: `docs/node-red-flow.md`.
+## 8. Trạng thái xác minh
 
-### 4.2 Hai loại đồng hồ
+Theo yêu cầu người dùng, phiên này chỉ code, compile firmware và kiểm tra cú pháp Node/JSON/Function nodes. Không tạo/chạy tests hoặc scripts mới; chưa chạy Wokwi CLI, chưa có B01–B15/TC01–TC11 result mới, chưa đo latency, chưa xác nhận responsive/auth runtime hoặc Telegram delivery. Mục tiêu <=4000ms mỗi chiều còn chờ phép đo thực tế.
 
-Điểm kỹ thuật đáng chú ý nhất của đề tài: **cùng một hệ thống dùng hai mốc thời gian khác nhau, có chủ đích.**
+Evidence lịch sử của week/main không dùng chứng nhận bulk. Office/PDF/visual review, video publication và actual student hours đều PENDING_USER_ACTION. [Bàn giao](../deliverables-checklist.md).
 
-- Rule chống quét trùng (R2) so `ms` do **thiết bị** ghi lúc quét. Nếu dùng giờ nhận của Node-RED, hai lần quét cách nhau 300 ms có thể tới middleware cách nhau 2 giây và không còn bị coi là trùng.
-- Rule IR hết giờ (R4) buộc phải đo bằng **giờ của Node-RED**, vì nó phải tự kích hoạt khi *không* có tin nào tới. Thực nghiệm trong Wokwi cho thấy tin quét thẻ có thể tới muộn 5,2 giây, nên timer chờ 10 giây (5 giây theo rule + 5 giây dự phòng) để không báo sai.
+## 9. Demo và giới hạn
 
-### 4.3 Máy trạng thái
+[Kịch bản năm phút](../demo-script.md): chọn năm tag → Place Basket → giỏ → confirm → feedback → tag6 lỗi → recovery → Operations/LEGACY. Các GPIO strapping-capable chỉ dùng Wokwi, không phải PCB recommendation. Chọn bit giữ trạng thái sau order, người demo phải bỏ chọn để mô phỏng lấy hàng.
 
-Giỏ ở middleware chỉ có `IDLE` và `SCANNING`; `SUCCESS`/`ERROR` là trạng thái hiển thị trên thiết bị, giữ theo `holdMs` rồi quay về màn hình chờ. Sơ đồ: `docs/architecture.md` mục 4.
-
-## 5. Kết quả đo
-
-| Hạng mục | Kết quả |
-|---|---|
-| Test tự động | 57 case: unit 26, black-box middleware 15, đăng nhập dashboard 7, kiểm tra log E2E 9 — không lỗi |
-| Test case theo hướng dẫn | TC01–TC11 đạt 11/11 (`docs/test-report.md`) |
-| E2E hai chiều | `--tag w08 --runs 2` và `--tag w09 --runs 1` đều đạt, không lần nào mất kết nối |
-| Độ trễ broker + middleware (`LATENCY_A`) | p50 256–281 ms, max 1251 ms (ngưỡng 4000 ms) |
-| Độ trễ vòng khứ hồi thiết bị (`LATENCY_B`) | p50 ~235 ms, max 366 ms |
-| Phản hồi hiển thị | Mỗi lần quét đều nhận đúng một phản hồi; không mất tin trong các lần chạy đạt |
-
-Số liệu đầy đủ theo từng lần chạy: `docs/e2e-results.md`.
-
-## 6. Vấn đề gặp phải và cách xử lý
-
-1. **Wokwi không kích hoạt được cảm biến PIR từ scenario.** Dùng nút nhấn "IR" active-low thay thế, giữ nguyên hợp đồng `sensor` nên middleware và test không đổi (`docs/decisions/connectivity-spike.md`).
-2. **Rule IR timeout báo sai** vì mô phỏng chậm hơn thời gian thực. Nới timer Node-RED lên 10 giây thay vì chuyển timer xuống thiết bị (nhóm quyết định).
-3. **Broker ngắt thiết bị đứng yên lâu**: keepalive MQTT tính theo thời gian mô phỏng, còn broker chờ theo thời gian thật. Tăng keepalive không giải quyết được (cả hai vế cùng tăng), nên các kịch bản test được thiết kế không có khoảng chờ dài.
-4. **Bảo mật dashboard:** Dashboard 2.0 gắn socket.io ngoài lớp xác thực HTTP; bản tự viết ban đầu vô tình bỏ mất lớp chặn mặc định, khiến một trang web lạ mở trong cùng trình duyệt có thể kết nối bằng mật khẩu đã lưu. Đã khôi phục và thêm test.
-5. **HiveMQ gói miễn phí không phân quyền theo topic.** Nhóm chấp nhận, bù lại bằng cluster riêng, tách credential theo vai trò, đổi mật khẩu thiết bị sau khi chấm và để Node-RED kiểm tra mọi payload.
-6. **Quản lý phút CI Wokwi.** Mỗi lần chạy E2E tốn khoảng 2 phút; nhóm ghi nhật ký từng lần chạy và runner tự từ chối khi không đủ phút (`docs/decisions/connectivity-spike.md`).
-
-## 7. Hướng cải tiến
-
-- Chuyển timer IR xuống ESP32 để đúng 5 giây và không phụ thuộc độ trễ mạng.
-- Lưu lịch sử đơn hàng bền vững và thống kê doanh thu — phần mở rộng ngoài phạm vi workbook, chỉ nằm trên nhánh `main`.
-- Gửi hóa đơn qua Telegram sau khi thanh toán — cũng chỉ trên nhánh `main`.
-- Dựng phần cứng thật để lấy điểm cộng, giữ nguyên phần middleware và dashboard.
-- Bổ sung phân quyền theo topic nếu nâng gói HiveMQ, và xoay vòng mật khẩu định kỳ.
-
-## 8. Phụ lục
-
-| Nội dung | File |
-|---|---|
-| Phạm vi, use case, BOM, phân công | `docs/project-scope.md` |
-| Kiến trúc, sequence, triển khai | `docs/architecture.md` |
-| Sơ đồ nối dây | `docs/wiring.md` |
-| Hợp đồng MQTT (topic, payload) | `docs/mqtt-topics.md` |
-| Flow Node-RED và rule | `docs/node-red-flow.md` |
-| Dashboard | `docs/dashboard.md` |
-| Bảng test case TC01–TC11 | `docs/test-cases.md` |
-| Báo cáo kiểm thử | `docs/test-report.md` |
-| Kết quả E2E và độ trễ | `docs/e2e-results.md` |
-| Kịch bản quay video | `docs/demo-script.md` |
-| Hướng dẫn cài đặt | `docs/setup-guide.md` |
-| Đánh giá công cụ | `docs/tools-evaluation.md` |
-| Báo cáo từng tuần | `docs/weekly/` |
-| Source firmware | `firmware/src/` |
-| Source middleware | `middleware/node-red/data/` |
-| Minh chứng | `evidence/` |
+Phát triển tiếp sau user validation: hoàn thiện live evidence/correlation, số đo latency, report/slide xuất bản đã duyệt, và nghiên cứu reader UHF thật/signature nếu chuyển khỏi môi trường mô phỏng.

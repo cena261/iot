@@ -1,0 +1,13 @@
+# Implementation handoff — 2026-10-11 (Asia/Saigon)
+
+Runtime, firmware, Dashboard and current narrative documents were implemented on `redesign/uniqlo-dayo` under the user's compile-only override. The implementation ledger in [plan.md](../plan.md#execution-override-and-implementation-ledger--2026-10-11) maps all seven phases to delivered code and deferred evidence.
+
+Final firmware compilation succeeded in 5.19 seconds: 47,048/327,680 bytes RAM (14.4%) and 957,861/1,310,720 bytes flash (73.1%). Node module syntax, four JSON files and every Function-node source compiled. All three Vue templates (`tpl_customer`, `tpl_operations`, `tpl_history`) compiled using the existing Docker Vue compiler with network disabled; this did not launch the Node-RED service. Compose configuration and `git diff --check` exited 0. A fresh reviewer found no actionable blockers. One final build initially failed because `DisplayMessage.revision` was missing; Kongming counsel preceded the minimal header repair, and the subsequent build succeeded with advisory GO. No behavioral pass is inferred. No new tests, test scripts, shell scripts or live Wokwi scenarios were created or executed by this finalizer.
+
+The canonical plan remains `in-progress`: 7 phases, 36 acceptance tasks, 0 complete (0%). This measures the original evidence-bearing acceptance checklists, not code-delivery percentage. All phase files have been swept and annotated. `ak plan update` preserves overall status through the CLI. Since this CLI supports only whole-phase checkbox changes and every phase contains deferred verification, no acceptance task was falsely checked. Runtime tool discovery found no live task CRUD surface.
+
+Human-owned pending templates now exist at `docs/work-log.md`, `docs/demo-video.md` and `docs/final-visual-review.md`. They assert no hours, publication or approval. The user must still test bulk and legacy behavior, run Wokwi/E2E, collect two immutable live receipts and latency measurements, review the browser at desktop/mobile sizes, complete Office/PDF exports and visual signoff, attest actual student hours, publish the demo video, and decide the eventual commit/push/release. Existing historical weekly docs and refs remain outside this finalizer's changes.
+
+No unresolved mapping is hidden: the Phase 6 harness/tests and evidence automation were intentionally omitted under the user's explicit prohibition; Phase 7 Office/release gates remain pending. No commit or push was performed.
+
+Wokwi CLI has not been invoked. The next boundary is user-owned simulator/live testing. The parent confirmed no new tests, test scripts or `.sh` files were created or executed, and diffs under `scripts`, `tests` and `firmware/tests` were empty.

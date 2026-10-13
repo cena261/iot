@@ -1,0 +1,134 @@
+
+> test:coverage
+> node --test --experimental-test-coverage --test-coverage-lines=80 --test-coverage-branches=80 --test-coverage-functions=80 --test-coverage-include="middleware/node-red/data/lib/*.cjs" "tests/unit/*.test.mjs" "tests/integration/*.test.mjs"
+
+✔ startup rebase advances retained numeric floors and never restores payable state (13.68575ms)
+✔ unknown schema resets unsafe persisted cart and retains no acknowledgement (11.801125ms)
+✔ bootstrap waits for broker rather than the clock alone (52.756209ms)
+✔ missing or invalid catalog leaves runtime fail closed (10.291875ms)
+✔ configured-device allocation rejects unconfigured MQTT device before state creation (1.121125ms)
+✔ retained online status and retained inventory cannot unlock or populate basket (8.303ms)
+✔ MQTT inventory -> ready -> confirm produces exactly one order receipt claim and history (21.416167ms)
+✔ ready display order checkout and projection share winning revision/session correlation (0.771709ms)
+✔ unknown EPC produces nonpayable empty customer view and operator-only EPC diagnostics (0.621459ms)
+✔ exact 32hex action tokens are single-use and replay does not mutate (33.753292ms)
+✔ stale restart and mode token cannot act on a newer inventory revision (0.986041ms)
+✔ target mode is server bound; extra browser mode or correlation fields are refused (0.542167ms)
+✔ wrong-action malformed oversized and expired tokens fail without leakage or mutation (1.10325ms)
+✔ same-mode current token is safe no-op while hard reset advances epoch and invalidates ack (30.681875ms)
+✔ customer restart clears only active session and replayed old cycle cannot resurrect it (1.509625ms)
+✔ ping does not abort ready basket and refreshes diagnostics without rotating all tokens (3.469208ms)
+✔ new connection or current retained LWT aborts ready cart; old LWT is ignored (20.675666ms)
+✔ broker reconnect invalidates stale tokens and demands fresh live acknowledgement (2.707ms)
+✔ presence timeout expires even a healthy ready basket when heartbeat stops (0.743583ms)
+✔ stable cycle deadline and READY expiry reject delayed confirmations (0.849084ms)
+✔ LEGACY scan IR duplicate empty checkout and abandoned cart operate through canonical boundary (2.147334ms)
+✔ LEGACY missing RFID after IR creates one TAG_TIMEOUT and clears timer (0.743458ms)
+✔ broker request and forged checkout cannot create order history or receipt effects (0.724375ms)
+✔ commit CAS rejects lost revision wrong epoch illegal epoch jumps and unsafe counters (0.362625ms)
+✔ normal commit increments exactly one revision and only declared mode change advances epoch (0.211208ms)
+✔ success receipt disappears after hold and new active session cancels hold (1.877292ms)
+✔ known UID is added with total and a guide-compatible display (2.839375ms)
+✔ same UID within 2000 ms on the device clock is a duplicate (0.168417ms)
+✔ same UID at or beyond 2000 ms is accepted again (0.193292ms)
+✔ a blocked duplicate does not refresh the timestamp (0.087459ms)
+✔ unknown UID is rejected without changing the total (0.082833ms)
+✔ guide scenario Coca Cola + Oreo + Milk totals 30,000 VND (0.116042ms)
+✔ clearCart empties the cart and resets duplicate timestamps (0.101667ms)
+✔ checkout on an empty cart is rejected with an alert (0.109125ms)
+✔ checkout on a non-empty cart creates an order and resets the cart (3.434584ms)
+✔ nextOrderId increments within a day and restarts on a new date (0.14525ms)
+✔ validateEvent accepts current correlated legacy device events and disables broker requests (0.441458ms)
+✔ validateEvent rejects malformed events (0.113667ms)
+✔ money formatting for LCD and dashboard (0.072042ms)
+✔ cartView lists items with subtotals and totals (0.095583ms)
+✔ logLine puts timestamp, device and event first (0.074083ms)
+✔ applyScan does not mutate the input cart (0.064875ms)
+✔ dashboardRows formats the cart table in Vietnamese (0.09725ms)
+✔ orderRow summarises a checkout in Vietnam time (0.160166ms)
+✔ receiptLines renders the simulated receipt (0.124167ms)
+✔ vnTime shows Vietnam local time (0.038458ms)
+✔ findAbandoned returns only SCANNING carts idle for at least the timeout (0.121375ms)
+✔ deviceStatusEvent follows the offline/online truth table (0.090083ms)
+✔ tagTimeoutDisplay fits the LCD and uses the TAG_TIMEOUT type (0.050709ms)
+✔ tagReadRecently finds a tag accepted up to 5 s before the IR edge (0.075042ms)
+✔ isValidDeviceId accepts normal ids and refuses reserved names (0.099542ms)
+✔ scanClockRestarted detects a device whose millis() may have restarted (0.063125ms)
+✔ formatReceipt renders the Telegram receipt for the guide order (1.181166ms)
+✔ formatReceipt escapes HTML so a product name cannot inject markup (0.075792ms)
+✔ appendOrder keeps at most the 100 newest orders (0.333916ms)
+✔ appendOrder tolerates a missing history (0.043333ms)
+✔ revenueToday counts only orders from the same Vietnam day (0.111292ms)
+✔ revenueToday returns zeros for an empty history (0.056791ms)
+✔ formatReceipt escapes the quantity as well as the name (0.071792ms)
+✔ redactSecrets removes a Telegram token whatever its shape (0.137541ms)
+✔ redactSecrets leaves ordinary text alone (0.0405ms)
+✔ firmware C++ inventory serializer: protocol, bounds, duplicate/invalid EPC rejection (1059.56175ms)
+✔ production catalog has four SKUs and five EPCs with quantities 1/1/1/2 (1.218375ms)
+✔ catalog drift refuses unused SKU or incorrect multiplicities (0.411916ms)
+✔ payload parsing rejects malformed arrays null and oversized UTF8 before mutation (1.076459ms)
+✔ configured-device allocation boundary rejects unknown and prototype ids (0.760791ms)
+✔ valid correlated inventory RFID sensor status and exact LWT are accepted (1.409625ms)
+✔ validation: duplicate EPC is rejected with reason (0.116167ms)
+✔ validation: 17 EPCs is rejected with reason (0.057ms)
+✔ validation: lowercase EPC is rejected with reason (0.101083ms)
+✔ validation: price from device is rejected with reason (0.054625ms)
+✔ validation: device mismatch is rejected with reason (0.035333ms)
+✔ validation: negative epoch is rejected with reason (0.033708ms)
+✔ validation: unsafe epoch is rejected with reason (0.046333ms)
+✔ validation: sequence zero is rejected with reason (0.043875ms)
+✔ validation: sequence overflow is rejected with reason (0.0395ms)
+✔ validation: wrong boot is rejected with reason (0.031125ms)
+✔ validation: wrong connection is rejected with reason (0.03175ms)
+✔ validation: bad session sequence is rejected with reason (0.040375ms)
+✔ validation: incomplete flag mismatch is rejected with reason (0.105167ms)
+✔ validation: wrong source is rejected with reason (0.035166ms)
+✔ broker request mutation and checkout observation are never valid ingress (0.076959ms)
+✔ empty device states own independent nested objects (0.082416ms)
+✔ retained online status cannot acknowledge or unlock inventory (34.748083ms)
+✔ same-connection ping preserves ready session byte-for-byte (0.312458ms)
+✔ new boot or connection aborts old ready cart and resets shared sequence (1.310291ms)
+✔ only current-connection LWT aborts readiness (0.272708ms)
+✔ mode CAS precedes same-mode no-op and changed-mode replay conflicts (0.7495ms)
+✔ B01/B02 five garment EPCs aggregate duplicate SKU and exact 1995000 VND (0.306041ms)
+✔ B03 EPC order-insensitive exact sequence replay never increases quantity (0.403209ms)
+✔ B04/B05 new basket removal then addition replaces whole cart once (0.301917ms)
+✔ B06 unknown EPC blocks the whole basket without partial payable items (0.281792ms)
+✔ B08 stale conflicting and old-connection events leave state byte-equivalent (0.110875ms)
+✔ B09 unstable late or absent cycle1 cannot produce a partial cart (0.158584ms)
+✔ stable zero EPC basket returns IDLE EMPTY_BASKET and creates no alert storm (5.765125ms)
+✔ B11/B12 inactive ingestion mode and unacknowledged epoch do not mutate (0.967292ms)
+✔ B13 physical checkout returns one order and exact QoS replay cannot repeat it (0.757875ms)
+✔ delayed pre-ready physical confirmation is stale and produces no order (0.138792ms)
+✔ confirmation requires current session connection epoch and boot (0.134375ms)
+✔ ready expiry blocks checkout even before timer tick and clears projections (0.182459ms)
+✔ restart preserves replay clock results and acknowledgement while reset advances epoch (32.053583ms)
+✔ internal action schemas reject cross-action keys and wrong CAS (0.338208ms)
+✔ LEGACY empty confirm retains EMPTY_CART feedback without order or sequence replay (0.693958ms)
+✔ LEGACY duplicate window unknown tag known scan and physical checkout retain semantics (5.905459ms)
+✔ LEGACY idle deadline blocks checkout without waiting for tick (0.840042ms)
+✔ domain transitions preserve deep input immutability and safe integer exhaustion (1.06775ms)
+✔ completed result retention caps at100 and cannot reactivate an evicted old session (3.465833ms)
+ℹ tests 107
+ℹ suites 0
+ℹ pass 107
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1225.695792
+ℹ start of coverage report
+ℹ ---------------------------------------------------------------------------
+ℹ file                       | line % | branch % | funcs % | uncovered lines
+ℹ ---------------------------------------------------------------------------
+ℹ middleware                 |        |          |         |
+ℹ  node-red                  |        |          |         |
+ℹ   data                     |        |          |         |
+ℹ    lib                     |        |          |         |
+ℹ     bulk-orchestration.cjs | 100.00 |    91.09 |   91.30 |
+ℹ     checkout-core.cjs      |  93.75 |    98.80 |   95.35 | 224-226 229-249
+ℹ     inventory-core.cjs     | 100.00 |    92.83 |  100.00 |
+ℹ ---------------------------------------------------------------------------
+ℹ all files                  |  97.04 |    92.90 |   96.04 |
+ℹ ---------------------------------------------------------------------------
+ℹ end of coverage report

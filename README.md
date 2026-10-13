@@ -1,105 +1,47 @@
-# Smart Checkout – Đề tài 51 (Nhóm N18)
+# N18 · Smart Checkout theo giỏ hàng
 
-Mô hình quầy thanh toán RFID theo kiến trúc IoT bốn tầng:
+Đề tài 51 · Đặng Anh Tuấn, Nguyễn Hưng Khánh Tú, Diệp Thái Khang.
 
-```text
-RFID / IR / nút Confirm → ESP32 (Wokwi) → MQTT (HiveMQ Cloud, TLS 8883)
-  → Node-RED (Product DB, giỏ hàng, rule, log) → Dashboard 2.0
-  → MQTT → ESP32 → LCD / LED / buzzer
-```
-
-Thành viên: Đặng Anh Tuấn, Nguyễn Hưng Khánh Tú, Diệp Thái Khang.
-
-## Mô hình nhánh
-
-Mỗi tuần trong kế hoạch 10 tuần của workbook có một nhánh chứa đúng deliverable của tuần đó, để trình bày báo cáo tiến độ theo từng nhánh:
-
-| Nhánh | Nội dung |
-|---|---|
-| `week-03` | Nền tảng repo, firmware mô phỏng cục bộ W2–W3, tài liệu W1–W3 |
-| `week-04` | ESP32 → HiveMQ TLS MQTT, topic map, uplink/downlink và reconnect (M2) |
-| `week-05` | Node-RED middleware (Product DB, giỏ hàng, rule, log), firmware thin edge |
-| `week-06` | Dashboard 2.0 (giỏ hàng, cảnh báo, hóa đơn mô phỏng, điều khiển từ xa), đủ 4 tầng (M3) |
-| `week-07` | Rule tự động và tình huống bất thường: tag timeout, thiết bị offline, giỏ bỏ dở, thiết bị báo không phản hồi; bảng TC01–TC11 |
-| `week-08` | End-to-end hai chiều (M4): `scripts/e2e.sh` chạy kịch bản chuẩn 30.000 đ + lỗi + xóa giỏ từ xa, đo độ trễ |
-| `week-09` | Kiểm thử hệ thống và tài liệu cuối kỳ: báo cáo test, kiến trúc, wiring, MQTT topics chốt, source có chú thích, kịch bản video |
-| `week-10` | Tạo từ nhánh tuần trước và bổ sung deliverable của tuần |
-| `main` | Sản phẩm hoàn chỉnh: nhận toàn bộ `week-10`, rồi thêm hóa đơn Telegram và lịch sử đơn hàng bền vững kèm doanh thu trong ngày (xem [`docs/extras-telegram.md`](docs/extras-telegram.md)) |
-
-## Cấu trúc thư mục
+Chọn nhiều sản phẩm trong Wokwi, nhấn **Place Basket / IR** một lần, kiểm tra giỏ và xác nhận thanh toán mô phỏng. Mỗi EPC là một chiếc áo/quần/tất riêng; hai EPC cùng SKU được gom thành số lượng 2. Giá sản phẩm do Node-RED quyết định.
 
 ```text
-firmware/          PlatformIO + Wokwi: platformio.ini, wokwi.toml, diagram.json, src/, tests/
-middleware/        Node-RED 4.1 (Docker): flows, settings, Product DB, lib/checkout-core.cjs
-tests/             unit test logic giỏ hàng và black-box test MQTT (node:test)
-scripts/           wokwi.sh, test-firmware.sh, test-connected.sh, middleware.sh, load-env.sh, secret-scan.sh, install-hooks.sh
-docs/              phạm vi, kiến trúc, wiring, MQTT, flow, dashboard, test case,
-                   báo cáo test, kịch bản demo, báo cáo tuần và docs/report/
-evidence/          ảnh, log minh chứng (luôn được commit)
-plans/             kế hoạch triển khai và báo cáo nghiên cứu
-.env.example       mẫu biến môi trường (không bao giờ commit .env)
+6 nút chọn EPC → ESP32 / Wokwi → HiveMQ MQTT TLS → Node-RED
+                                                  ↓
+LCD / LED / buzzer ← MQTT display ← Customer / Operations Dashboard
 ```
 
-## Bắt đầu nhanh
+Wokwi mô phỏng đầu ra kiểm kê UHF/RAIN, không mô phỏng RF hay anti-collision. MFRC522 chỉ hoạt động trong chế độ LEGACY để quét từng thẻ. Nhánh triển khai: `redesign/uniqlo-dayo`; `main` và các nhánh `week-03`–`week-10` giữ lịch sử.
 
-Yêu cầu: macOS, Python 3.9+, Node.js 22+, Docker Desktop, Wokwi CLI `0.27.1` tại `/Users/cena/bin/wokwi-cli` (hoặc đặt `WOKWI_CLI_BIN`), token Wokwi trong Keychain service `WOKWI_CLI_TOKEN` hoặc biến môi trường cùng tên.
+## Chạy và compile
+
+Dùng `.env` cục bộ theo [hướng dẫn cài đặt](docs/setup-guide.md). Không đưa credential vào Git. Compile firmware bằng helper có sẵn:
 
 ```bash
-python3 -m venv .venv
-.venv/bin/python -m pip install platformio==6.2.0
-npm install
-./scripts/install-hooks.sh
-./scripts/middleware.sh up && ./scripts/e2e.sh --runs 1
+bash -lc '. scripts/load-env.sh && .venv/bin/pio run -d firmware -e esp32dev'
 ```
 
-`scripts/e2e.sh` chạy toàn bộ luồng hai chiều trên Wokwi, kiểm tra log MQTT + serial và in `E2E_OK|tag=…|runs=…` cùng độ trễ `LATENCY_A`/`LATENCY_B`. Mỗi lần chạy tốn khoảng 1,5–2 phút CI Wokwi (runner trừ số phút làm tròn lên) (xem `WOKWI_MINUTES_LEFT` trong `docs/decisions/connectivity-spike.md`).
+Khởi động một Node-RED instance bằng `./scripts/middleware.sh up`. Mở [trang khách hàng](http://127.0.0.1:1880/dashboard/checkout) hoặc [trang vận hành](http://127.0.0.1:1880/dashboard/operations), đăng nhập Basic Auth bằng tài khoản Dashboard đã cấu hình. Wokwi dùng [firmware/diagram.json](firmware/diagram.json) và [firmware/wokwi.toml](firmware/wokwi.toml).
 
-Kiểm thử không tốn phút Wokwi: `npm run test:e2e-assert` (script kiểm tra log E2E), `npm run test:unit` (logic thuần), `npm run test:middleware` (black-box qua HiveMQ) và `npm run test:dashboard` (đăng nhập dashboard); hai lệnh sau cần Node-RED đang chạy.
+Sau khi triển khai, người dùng đã yêu cầu tạo và chạy test. Bộ mới gồm unit, integration, MQTT/Node-RED và Chromium thật trong Docker riêng; xem [báo cáo QA](plans/261010-0752-uniqlo-wokwi-bulk-checkout/reports/qa-261011-system-tests.md). Chưa chạy Wokwi CLI hoặc đo độ trễ firmware qua HiveMQ. Không chạy runner E2E cũ để điều khiển bulk: `/request` trên broker đã bị loại bỏ, UID legacy cần correlation mới.
 
-Dashboard: <http://127.0.0.1:1880/dashboard> (tài khoản `DASHBOARD_USER` / `DASHBOARD_PASS` trong `.env`).
+Chạy test bằng `npm ci`, `npx playwright install chromium`, `docker build -t n18-node-red:local middleware/node-red`, rồi `npm test`. Cần Docker đang chạy, trình biên dịch C++ và ArduinoJson trong PlatformIO libdeps sau lần compile firmware. `npm run test:coverage` kiểm tra coverage với ngưỡng 80%. Test system tạo broker, tài khoản Dashboard và context tạm, không đọc `.env` hay gửi Telegram thật.
 
-Từ tuần 4, firmware kết nối HiveMQ nên **mọi lần build đều cần `.env`** đã điền theo `docs/setup-guide.md` (thiếu credential thì build báo lỗi `static_assert`).
+## Thao tác
 
-`test-firmware.sh` build firmware, lint mạch Wokwi, chạy scenario và in `TEST_FIRMWARE_OK|scenario=<scenario>` khi đạt. Cú pháp đầy đủ:
+1. Chờ máy đọc đồng bộ chế độ BULK.
+2. Nhấn/thả `tag1` đến `tag5` để chọn năm chiếc; LCD báo thẻ vừa đổi và số lượng đang chọn. `tag1`/`tag2` cùng SKU AIRism.
+3. Nhấn **Place Basket / IR**. ESP32 chụp tập thẻ một lần, gửi cycle 1 rồi cycle 2 sau ít nhất 300 ms. Giỏ có 5 chiếc / 4 dòng / **1.995.000 đ**.
+4. Xác nhận trên Dashboard hoặc nút Confirm. Một đơn thành công làm rỗng phiên, hiển thị hóa đơn mô phỏng và gửi LCD/LED/buzzer; Telegram tùy cấu hình.
+5. Thêm `tag6` để minh họa EPC lạ: toàn bộ giỏ không được thanh toán. Bỏ thẻ lạ, chọn Làm lại, Place Basket lần nữa.
 
-```text
-scripts/test-firmware.sh [--timeout MS] [--fail-text TEXT] [--serial-log FILE] [--clear-cart] <scenario>
-```
-
-Tuần 4 cần `.env` theo `docs/setup-guide.md`; chạy scenario kết nối kèm capture
-MQTT và downlink bằng:
-
-```bash
-./scripts/test-connected.sh
-```
-
-## Bảo mật
-
-- `.env` chỉ nằm trên máy, được `scripts/load-env.sh` phân tích từng dòng (không `source`), không bao giờ in giá trị.
-- `scripts/secret-scan.sh` chạy trong pre-commit hook: chặn file `.env`, giá trị bí mật trong `.env` và token Wokwi trong Keychain (kể cả bên trong `.docx`/`.pptx`), cùng mọi chuỗi có dạng token Wokwi `wok_…` trong file được track.
+Các nút chọn giữ trạng thái đến khi nhấn lại hoặc reset ESP32; sau một đơn, lấy hàng được mô phỏng bằng cách bỏ chọn các thẻ. Mất mạng/reconnect yêu cầu đặt lại khay. Đổi BULK/LEGACY hoặc hard reset trên Operations làm tăng epoch và yêu cầu xác nhận chế độ mới.
 
 ## Tài liệu
 
-- [Phạm vi dự án (W1)](docs/project-scope.md)
-- [Báo cáo tuần 2–3](docs/weekly/week-03.md)
-- [MQTT topic map](docs/mqtt-topics.md)
-- [Báo cáo tuần 4](docs/weekly/week-04.md)
-- [Node-RED flow và các rule](docs/node-red-flow.md)
-- [Báo cáo tuần 5](docs/weekly/week-05.md)
-- [Dashboard](docs/dashboard.md)
-- [Báo cáo tuần 6](docs/weekly/week-06.md)
-- [Bảng test case TC01–TC11](docs/test-cases.md)
-- [Báo cáo tuần 7](docs/weekly/week-07.md)
-- [Kết quả end-to-end](docs/e2e-results.md)
-- [Báo cáo tuần 8](docs/weekly/week-08.md)
-- [Kiến trúc hệ thống](docs/architecture.md)
-- [Sơ đồ nối dây](docs/wiring.md)
-- [Báo cáo kiểm thử](docs/test-report.md)
-- [Kịch bản video demo](docs/demo-script.md)
-- [Báo cáo kỹ thuật (bản nháp)](docs/report/bao-cao-ky-thuat.md)
-- [Báo cáo tuần 9](docs/weekly/week-09.md)
-- [Phần mở rộng trên nhánh main](docs/extras-telegram.md)
-- [Hướng dẫn cài đặt](docs/setup-guide.md)
-- [Đánh giá công cụ](docs/tools-evaluation.md)
-- [Hướng dẫn đề tài 51](Huong_dan_de_tai_51_Smart_Checkout.md)
-- [Kế hoạch triển khai](plans/260921-0822-smart-checkout-final/plan.md)
+- [Quyết định và hợp đồng chuẩn](docs/decisions/uniqlo-wokwi-bulk-checkout.md)
+- [Kiến trúc](docs/architecture.md) · [MQTT](docs/mqtt-topics.md) · [Node-RED](docs/node-red-flow.md)
+- [Nối dây](docs/wiring.md) · [Dashboard](docs/dashboard.md) · [Telegram](docs/extras-telegram.md)
+- [Demo](docs/demo-script.md) · [Báo cáo kỹ thuật](docs/report/bao-cao-ky-thuat.md)
+- [Plan](plans/261010-0752-uniqlo-wokwi-bulk-checkout/plan.md) · [Các việc bàn giao còn chờ](docs/deliverables-checklist.md)
+
+Persisted `deviceStates` là nguồn chuẩn; mode/session/cart retained là projection. Single-use token chống thao tác Dashboard cũ, CAS chặn commit trên revision cũ, sequence chống replay. Broker chia sẻ chưa xác thực chữ ký thiết bị; hai trang dùng chung Basic Auth, không phải RBAC. Flush context bất đồng bộ vẫn có cửa sổ mất/trùng tác động Telegram khi máy chủ crash đột ngột.

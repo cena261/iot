@@ -1,3 +1,5 @@
+> **Redesign QA, 2026-10-11:** bộ test mới đã được tạo và chạy theo yêu cầu tiếp theo của người dùng. Xem [báo cáo QA](../plans/261010-0752-uniqlo-wokwi-bulk-checkout/reports/qa-261011-system-tests.md). Nội dung tuần/main bên dưới vẫn là lịch sử; không chứng nhận Wokwi bulk hoặc latency hiện tại.
+
 # Báo cáo kiểm thử – Smart Checkout (đề tài 51)
 
 Ngày chạy: **2026-09-22**, trên nhánh `week-09`. Mọi con số dưới đây lấy trực tiếp từ output của các lệnh test trong cùng lần chạy, không ước lượng.

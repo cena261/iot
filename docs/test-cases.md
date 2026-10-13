@@ -1,3 +1,5 @@
+> **Redesign QA, 2026-10-11:** bộ test mới đã được tạo và chạy theo yêu cầu tiếp theo của người dùng. Xem [báo cáo QA](../plans/261010-0752-uniqlo-wokwi-bulk-checkout/reports/qa-261011-system-tests.md). Nội dung tuần/main bên dưới vẫn là lịch sử; không chứng nhận Wokwi bulk hoặc latency hiện tại.
+
 # Bảng test case – Smart Checkout
 
 TC01–TC07 theo bảng test tuần 3 của hướng dẫn đề tài (mục 12); TC08–TC11 bổ sung cho các rule và tình huống bất thường của tuần 5–7. Cột "Kiểm chứng" ghi rõ test tự động hay thủ công kèm minh chứng.

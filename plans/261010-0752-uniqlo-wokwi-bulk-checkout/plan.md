@@ -1,7 +1,7 @@
 ---
 title: "Uniqlo-like Smart Checkout on Wokwi"
 description: "Rebuild the final Smart Checkout so one visible Wokwi basket action produces a multi-tag inventory snapshot, an atomic cart, and a polished customer checkout flow."
-status: pending
+status: in-progress
 priority: P1
 effort: 52h
 branch: redesign/uniqlo-wokwi-bulk-checkout
@@ -190,3 +190,24 @@ Only the ten plan/research/journal metadata files are eligible for this planning
 - **Next command:** `/ak:cook /Users/cena/Documents/IoT_final/plans/261010-0752-uniqlo-wokwi-bulk-checkout/plan.md --advice`
 
 <!-- slug: uniqlo-wokwi-bulk-checkout -->
+
+
+## Execution override and implementation ledger — 2026-10-11
+
+The user's current execution instruction overrides the original verification and release workflow: work on `redesign/uniqlo-dayo`, implement runtime/UI/documentation and compile firmware only. Do not create or run tests, test scripts, shell scripts, Wokwi CLI scenarios or evidence automation. Notify the user at the Wokwi CLI boundary; the user owns subsequent testing. No commit or push is part of this execution.
+
+The original checklists remain acceptance gates, not a claim that validation has happened. All seven phases have been reconciled below. Their mixed implementation/verification checkboxes remain unchecked because the CLI only supports whole-phase check/uncheck and the required evidence is deferred. Overall plan status stays `in-progress`.
+
+| Phase | Implementation delivered in this execution | Remaining acceptance evidence |
+|---|---|---|
+| 1 | Bulk decision and MQTT/domain contracts documented | Baseline, contract verifier, secret/staged gates and executed B/TC matrices deferred |
+| 2 | Catalog, EPC registry, inventory domain and checkout integration implemented | Behavioral/integrity and replay/regression tests deferred |
+| 3 | Six selectors, Place Basket, firmware codec, correlated bulk/legacy adapter implemented | Firmware compile reported separately; deterministic Wokwi/live behavior deferred |
+| 4 | Canonical state, CAS orchestration, connection handling, guarded dashboard actions and flow wiring implemented | Live round trip, persistence, automation/authentication/Telegram regressions deferred |
+| 5 | Customer/operations templates, view models and workflow controls implemented | Browser rendering, keyboard/mobile review and screenshots deferred |
+| 6 | Existing runtime integration remains available for later user validation | New harness/test scripts intentionally omitted; two live runs, latency and immutable evidence deferred |
+| 7 | Current architecture, setup, flow, demo, report narrative, presentation outline, checklist and Q&A updated | DOCX/slides/PDF exports, hash-bound visual approval, measured report values, real student hours, video and release gates deferred |
+
+Final firmware compilation succeeded in 5.19 seconds (47,048 bytes RAM, 14.4%; 957,861 bytes flash, 73.1%). Node/JSON/Function sources and all three Vue templates compiled; Compose configuration and diff whitespace checks passed. Fresh review found no actionable blockers and advisory GO followed a missing `DisplayMessage.revision` header repair. Wokwi CLI was not invoked. No runtime behavior or latency is certified by these checks; details are recorded in the execution report.
+
+Report: [Implementation handoff](./reports/pm-261011-2200-implementation-handoff.md). Student hours, demo publication and visual approval remain explicit human attestations. Historical `week-03` through `week-10` branches and pre-existing `docs/demo-week-05.md`/`docs/demo-week-06.md` are outside this implementation's edits.

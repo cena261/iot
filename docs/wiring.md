@@ -1,52 +1,21 @@
-# Sơ đồ nối dây – Smart Checkout
+# Wokwi wiring · basket adapter
 
-Mạch mô phỏng trên Wokwi, định nghĩa trong `firmware/diagram.json`. Ảnh mạch: `evidence/w09-wiring.png`.
+Sơ đồ chuẩn: [firmware/diagram.json](../firmware/diagram.json). `tag1..tag6` là nút active-low, INPUT_PULLUP, một chân GPIO và một chân GND. Nhấn/thả toggles selected bit; LCD báo TAG n ON/OFF và SELECTED n. Place Basket / IR chụp tập selected, không đọc lại giữa hai cycle.
 
-![Mạch Wokwi](../evidence/w09-wiring.png)
+| Control | GPIO | EPC / ý nghĩa |
+|---|---:|---|
+| tag1 | 2 | E2000017221101441890A001 / AIRism |
+| tag2 | 4 | E2000017221101441890A002 / AIRism khác chiếc |
+| tag3 | 13 | E2000017221101441890A003 / Linen |
+| tag4 | 14 | E2000017221101441890A004 / Chino |
+| tag5 | 15 | E2000017221101441890A005 / Cotton socks |
+| tag6 | 17 (TX2) | E2000017221101441890A006 / deliberately unknown |
+| Place Basket / IR | 33 | active-low trigger |
+| Confirm | 32 | active-low, confirm khi ready |
+| MFRC522 SS / RST | 5 / 16 (RX2) | LEGACY reader |
+| SPI SCK / MISO / MOSI | 18 / 19 / 23 | MFRC522 |
+| LCD SDA / SCL | 21 / 22 | LCD1602 I²C 0x27 |
+| LED green / red | 25 / 26 | qua resistor 220 Ω |
+| Buzzer | 27 | PWM |
 
-## Bảng chân
-
-| Linh kiện | ID Wokwi | Chân linh kiện | Chân ESP32 | Ghi chú |
-|---|---|---|---|---|
-| MFRC522 (RFID) | `rfid1` | 3.3V | `3V3` | Chỉ dùng 3,3 V, không cắm 5 V |
-| | | GND | `GND.2` | |
-| | | RST | `RX2` (GPIO16) | |
-| | | SDA (SS) | `D5` | SPI chip select |
-| | | SCK | `D18` | SPI clock |
-| | | MISO | `D19` | |
-| | | MOSI | `D23` | |
-| LCD1602 I2C | `lcd1` | SDA | `D21` | Địa chỉ I2C `0x27` |
-| | | SCL | `D22` | |
-| | | VCC | `VIN` (5 V) | LCD1602 chạy 5 V; chân I2C của ESP32 chịu được mức này trong mô phỏng |
-| | | GND | `GND.1` | |
-| Nút Confirm | `confirmButton` | chân 1 | `D32` | Active-low, dùng pull-up nội, debounce 50 ms |
-| | | chân 2 | đường GND chung (xem dòng cuối bảng) | |
-| Nút IR (thay cảm biến vật cản) | `irSensor` | chân 1 | `D33` | Active-low, pull-up nội |
-| | | chân 2 | `GND.1` | |
-| LED xanh | `ledGreen` | anode | `D25` | Nối tiếp điện trở 220 Ω (`resGreen`) |
-| LED đỏ | `ledRed` | anode | `D26` | Nối tiếp điện trở 220 Ω (`resRed`) |
-| Buzzer | `buzzer1` | chân 1 | `D27` | Kênh LEDC 0, phát bằng PWM |
-| | | chân 2 | đường GND chung (xem dòng cuối bảng) | |
-| Đường GND chung | — | `confirmButton:2` → `resGreen:2` → `resRed:2` → `buzzer1:2` | `GND.1` | Nối tiếp thành một net; LED nối qua điện trở nên `ledGreen:C`→`resGreen:1`, `ledRed:C`→`resRed:1` |
-
-Chân UART0 (`TX0`/`RX0`) nối tới Serial Monitor của Wokwi, 115200 baud. Log serial là minh chứng cho mọi scenario (ví dụ `evidence/w09-run1-serial.log`).
-
-## Nguồn
-
-- Trong mô phỏng, ESP32 được cấp nguồn qua USB; `3V3` nuôi MFRC522, `VIN` (5 V) nuôi LCD.
-- Hai LED đều có điện trở hạn dòng 220 Ω. Buzzer dùng PWM nên không cần điện trở riêng.
-- Nếu dựng phần cứng thật (điểm cộng, không bắt buộc): cấp nguồn 5 V ≥ 1 A cho ESP32 và LCD, nối chung GND, và giữ MFRC522 ở 3,3 V.
-
-## Thay cảm biến IR bằng nút nhấn
-
-Hướng dẫn đề tài dùng cảm biến IR để biết "có hàng trong vùng quét". Wokwi không có part IR obstacle; part PIR có sẵn thì **không kích hoạt được từ scenario tự động** (đã thử cả hai tên control `motion` và `trigger`, xem `docs/decisions/connectivity-spike.md`).
-
-Vì vậy mạch dùng một nút nhấn dán nhãn "IR" trên GPIO33: nhấn giữ = có vật trong vùng quét, thả = hết vật. Firmware xử lý y như một cảm biến active-low và publish `sensor {type:"ir", value:0|1}`, nên phần middleware, rule IR timeout (R4) và bài test TC07 không phụ thuộc vào việc đó là nút hay cảm biến thật. Khi dựng phần cứng thật, chỉ cần thay nút bằng module IR có ngõ ra active-low vào đúng GPIO33.
-
-## Kiểm tra mạch
-
-```bash
-./scripts/wokwi.sh lint --warnings-as-errors firmware
-```
-
-Lint báo đúng hai thông báo mức info `unsupported-part` cho `board-esp32-devkit-v1` và `board-mfrc522` (hai part này Wokwi chưa tài liệu hóa), không phải cảnh báo lỗi.
+Mạch này chỉ dành cho Wokwi. GPIO strapping-capable 2/4/15 không phải khuyến nghị PCB thật. Wokwi mô phỏng output UHF inventory; MFRC522 không đọc nhiều thẻ đồng thời. Chưa thực hiện Wokwi live validation trong phiên compile-only.

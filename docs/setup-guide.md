@@ -1,3 +1,19 @@
+## Vận hành bulk hiện tại
+
+1. Giữ `.env` trên máy theo hướng dẫn credential phía dưới, không source `.env` trực tiếp.
+2. Compile: `bash -lc '. scripts/load-env.sh && .venv/bin/pio run -d firmware -e esp32dev'`.
+3. Chỉ một Node-RED: `./scripts/middleware.sh up`. Dùng Basic Auth tại `/dashboard/checkout` và `/dashboard/operations`.
+4. Người dùng tự mở Wokwi với `firmware/diagram.json`/`firmware/wokwi.toml`; phiên triển khai này dừng trước Wokwi CLI.
+5. Chờ BULK sync, chọn tag1..tag5, Place Basket, kiểm tra tổng kỳ vọng 1.995.000đ rồi Confirm. Tag6 deliberately unknown. Sau order bỏ chọn để mô phỏng lấy hàng.
+6. Operations đổi LEGACY hoặc hard reset: giỏ bị xóa, epoch tăng và cần live acknowledgement mới. Reconnect yêu cầu Place Basket mới.
+7. Không chạy runner lịch sử phía dưới để thao tác bulk. Không có adapter test mới, browser-test dependency hoặc script `.sh` mới.
+
+CHECKOUT_SUCCESS_HOLD_MS default5000, clamp2000–10000; CART_IDLE_TIMEOUT_S default300 cho LEGACY. BULK READY timeout120s. DEVICE_ID là allocation allowlist mặc định duy nhất. Không đưa token/hostname/password vào output chia sẻ.
+
+---
+
+> **Bulk redesign · 2026-10-11:** tài liệu dưới đây có phần mô tả sản phẩm tuần/main trước redesign. Runtime hiện tại dùng `redesign/uniqlo-dayo`, sáu selector + Place Basket, Node-RED canonical deviceStates, và hai trang `/dashboard/checkout`, `/dashboard/operations`. MFRC522 chỉ dùng LEGACY. Xem [hợp đồng bulk](decisions/uniqlo-wokwi-bulk-checkout.md) và README để vận hành hiện tại. Lần triển khai này chỉ compile/cú pháp; mọi kết quả test/latency/evidence cũ không chứng nhận bulk mới. B01–B15, TC01–TC11, Wokwi live, Office/PDF, giờ thành viên và video đều còn chờ người dùng. Không chạy runner lịch sử để mutate bulk vì broker `/request` đã bị loại bỏ.
+
 # Hướng dẫn cài đặt – Smart Checkout
 
 Làm lần lượt từng mục. Mỗi mục kết thúc bằng dòng **Kiểm tra thành công**: nếu chưa đạt thì chưa sang mục sau. Các tuần sau sẽ bổ sung thêm mục (Node-RED, dashboard…).

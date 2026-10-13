@@ -1,3 +1,5 @@
+> **Redesign QA, 2026-10-11:** bộ test mới đã được tạo và chạy theo yêu cầu tiếp theo của người dùng. Xem [báo cáo QA](../plans/261010-0752-uniqlo-wokwi-bulk-checkout/reports/qa-261011-system-tests.md). Nội dung tuần/main bên dưới vẫn là lịch sử; không chứng nhận Wokwi bulk hoặc latency hiện tại.
+
 # Kết quả end-to-end
 
 Ngày chạy: 2026-09-22. Lệnh: `./scripts/e2e.sh --tag w08 --runs 2` (chạy hai lần liên tiếp, dừng ngay ở lần đầu tiên không đạt).
