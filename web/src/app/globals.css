@@ -1,0 +1,67 @@
+@import "tailwindcss";
+@import "../components/arc/foundation.css";
+
+/* Light theme only (Arc's dark tokens sit on a more specific selector): Arc's muted text
+   (#7d7d7d) and warning reach 4.1:1 and 3.8:1 on our surfaces; these keep small text above 4.5:1. */
+:root {
+  --text-muted: oklch(52% 0 0);
+  --warning: oklch(50% 0.14 70);
+}
+
+/* One-way map from Tailwind names to Arc tokens. Light and dark come from
+   data-theme on <html>; never use Tailwind's dark: variant. */
+@theme inline {
+  --color-bg: var(--background);
+  --color-surface: var(--surface);
+  --color-surface-muted: var(--surface-muted);
+  --color-fg: var(--foreground);
+  --color-fg-2: var(--text-secondary);
+  --color-fg-3: var(--text-muted);
+  --color-line: var(--border);
+  --color-line-strong: var(--border-strong);
+  --color-accent: var(--accent);
+  --color-accent-strong: var(--accent-strong);
+  --color-accent-subtle: var(--accent-subtle);
+  --color-on-accent: var(--accent-foreground);
+  --color-ok: var(--success);
+  --color-warn: var(--warning);
+  --color-bad: var(--danger);
+  --color-series-1: var(--series-1);
+  --color-series-2: var(--series-2);
+  --color-series-3: var(--series-3);
+  --color-series-4: var(--series-4);
+  --radius-ctl: var(--radius-control);
+  --radius-pnl: var(--radius-panel);
+  --font-sans: var(--font-body);
+  --font-heading: var(--font-display);
+}
+
+html,
+body {
+  background: var(--background);
+  color: var(--foreground);
+}
+
+body {
+  font-family: var(--font-body);
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+.skip-link {
+  position: fixed;
+  left: 1rem;
+  top: 1rem;
+  z-index: 50;
+  transform: translateY(-200%);
+  border-radius: var(--radius-control);
+  background: var(--accent);
+  color: var(--accent-foreground);
+  padding: 0.75rem 1rem;
+}
+
+.skip-link:focus {
+  transform: translateY(0);
+}

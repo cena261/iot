@@ -28,3 +28,5 @@ evidence/tmp/**
 evidence/**/.DS_Store
 evidence/**/.env*
 evidence/**/*token*
+web/.next/
+web/node_modules/
