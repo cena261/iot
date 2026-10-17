@@ -15,6 +15,8 @@ Prefix `smartcheckout/{deviceId}`; chỉ DEVICE_ID cấu hình được cấp st
 | command | Node-RED → ESP | Không | ping / beep / reconnect |
 | checkout | Node-RED → observer | Không | winning committed order, không mutation input |
 | alert | Node-RED → observer | Không | lỗi đã kiểm tra, bounded code/severity |
+| auth | ESP → Node-RED | Không | yêu cầu xác thực: schema, deviceId, bootId, connectionId, ts, nonce, mac (HMAC bằng secret) |
+| auth_result | Node-RED → ESP | Không | PASS kèm serverNonce/expiresInS hoặc FAIL kèm reason; luôn có mac (HMAC bằng secret) |
 
 Broker `/request` không còn route. Dashboard gửi qua internal token boundary; `/checkout` tuyệt đối không được subscribe để tạo order hoặc Telegram.
 
@@ -31,3 +33,17 @@ Display: type,line1,line2,led,beep,holdMs,bootId,connectionId,modeEpoch,sessionI
 Internal actions dùng commandId 8–64 ký tự alphanumeric/underscore/hyphen. set_mode: action/mode/commandId/expectedRevision/expectedEpoch; restart/hard_reset: action/commandId/expectedRevision/expectedEpoch/sessionId; checkout thêm bootId/connectionId. ping/beep chỉ action/commandId. Không nhận correlation từ browser.
 
 Retained chỉ là projection, không authoritative cart. Xem [quyết định](decisions/uniqlo-wokwi-bulk-checkout.md) cho lifecycle, expiry, crash boundary và schema semantics. Runner cũ chưa được cập nhật/kiểm thử trong đợt compile-only này.
+
+## Xác thực thiết bị và chữ ký `mac`
+
+Chi tiết và lý do: [quyết định xác thực thiết bị](decisions/device-auth.md).
+
+- Thiết bị chỉ gửi `auth` cho tới khi nhận `auth_result` PASS hợp lệ, rồi mới gửi `status` và các uplink khác.
+- Mọi `inventory`, `rfid`, `sensor` và `status` online kết thúc bằng trường `"mac":"<64 hex thường>"`, là **trường cuối cùng** của chuỗi JSON. MAC là HMAC-SHA256 bằng khóa phiên, tính trên chính chuỗi đó với `"mac":""`. LWT (`online:false`) không ký.
+- Node-RED kiểm tra trên chuỗi gốc nhận được; không serialize lại JSON.
+- Lý do từ chối:
+  - `bad-mac-format`: có `mac` nhưng không phải 64 hex thường;
+  - `unauthenticated`: chưa có phiên còn hạn cho bootId/connectionId này; Node-RED trả `auth_result` FAIL `reauth-required` (`nonce:""`, tối đa 1 lần mỗi 5 s);
+  - `bad-mac`: chữ ký sai hoặc `mac` không nằm cuối chuỗi;
+  - `stale-status`: `status` có `uptimeS` không tăng trên cùng boot/connection.
+- Lý do FAIL của `auth`: `bad-request`, `unknown-device`, `device-disabled`, `stale-ts`, `replayed-nonce`, `bad-mac`.
