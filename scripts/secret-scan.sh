@@ -34,7 +34,7 @@ grep_index() {
 
 is_scanned_key() {
   case "$1" in
-    *_PASS | *_HASH | *_SECRET | *_TOKEN) return 0 ;;
+    *_PASS | *_HASH | *_SECRET | *_TOKEN | *_DATABASE_URL) return 0 ;;
     HIVEMQ_HOST | DASHBOARD_USER | TELEGRAM_CHAT_ID) return 0 ;;
   esac
   return 1
@@ -63,6 +63,16 @@ if [ -e "$env_file" ]; then
     [ "${#value}" -ge 6 ] || continue
     keys+=("$key")
     values+=("$value")
+    # A database URL's password can leak on its own, outside the full URL.
+    case "$key" in
+      *_DATABASE_URL)
+        password="${value#*://}"; password="${password%%@*}"
+        case "$password" in
+          *:*) password="${password#*:}"
+            if [ "${#password}" -ge 6 ]; then keys+=("${key}_PASSWORD"); values+=("$password"); fi ;;
+        esac
+        ;;
+    esac
   done < "$env_file"
 fi
 
