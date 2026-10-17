@@ -11,10 +11,12 @@
     "test:integration": "node --test --test-reporter=tap \"tests/integration/**/*.test.mjs\"",
     "test:system": "node scripts/test-system.mjs",
     "test:coverage": "node --test --experimental-test-coverage --test-coverage-lines=80 --test-coverage-branches=80 --test-coverage-functions=80 --test-coverage-include=\"middleware/node-red/data/lib/*.cjs\" \"tests/unit/*.test.mjs\" \"tests/integration/*.test.mjs\"",
-    "test": "npm run test:unit && npm run test:integration && npm run test:e2e-assert && npm run test:system"
+    "test": "npm run test:unit && npm run test:integration && npm run test:db && npm run test:e2e-assert && npm run test:system",
+    "test:db": "node --test --test-reporter=tap tests/db/*.test.mjs"
   },
   "devDependencies": {
     "mqtt": "5.16.0",
+    "pg": "8.23.1",
     "playwright": "1.62.1"
   }
 }
