@@ -44,8 +44,9 @@ migrate() {
     if printf '%s\n' "$applied" | grep -qxF -- "$version"; then
       continue
     fi
-    psql --single-transaction -f "/db/migrations/$version"
-    psql -c "INSERT INTO schema_migrations (version) VALUES ('$version')"
+    # One transaction: the file and its version row commit together or not at all.
+    psql --single-transaction -f "/db/migrations/$version" \
+      -c "INSERT INTO schema_migrations (version) VALUES ('$version')"
     printf 'DB_MIGRATED|version=%s\n' "$version"
   done
   printf '%s\n' 'DB_MIGRATE_OK'

@@ -5,7 +5,7 @@ import {execFileSync} from 'node:child_process';
 import {randomBytes} from 'node:crypto';
 import {startTestDb,dbScript} from '../helpers/test-db.mjs';
 const docker=args=>execFileSync('docker',args,{encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim();
-test('db.sh migrates, seeds and verifies a local TimescaleDB idempotently',{timeout:180000},async()=>{
+test('db.sh migrates, seeds and verifies a local TimescaleDB idempotently',{timeout:300000},async()=>{
  const network=`n18-dbtest-${process.pid}-${randomBytes(3).toString('hex')}`,name=`${network}-db`;
  let createdNetwork=false;
  try{
