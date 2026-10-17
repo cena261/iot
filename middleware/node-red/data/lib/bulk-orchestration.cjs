@@ -35,6 +35,8 @@ function createRuntime(options={}) {
   } catch { /* Fail closed; no partial catalog is ever used. */ }
   let initialized=false,ready=false,brokerConnected=false,bootstrapped=false,started=Date.now(),floors={},tokens=new Map(),activeBundle=null;
   const lastSeen={},statusDiagnostics={};
+  const persist=options.persist||{order(){},tagReads(){},statusBeat(){},deviceEvent(){}};
+  const lastUptime={}; // deviceId -> {bootId, connectionId, uptimeS}
   const holdMs=Math.min(10000,Math.max(2000,Number(process.env.CHECKOUT_SUCCESS_HOLD_MS)||5000));
   const limits={idleMs:Math.min(86400,Math.max(30,Number(process.env.CART_IDLE_TIMEOUT_S)||300))*1000};
   const tokenTtl=120000;
@@ -129,6 +131,7 @@ function createRuntime(options={}) {
         const history=g.get('orders')||[];
         if(!history.some(o=>o.orderId===t.order.orderId)) {
           g.set('orders',core.appendOrder(history,t.order));
+          persist.order(t.order,now);
           // Claim before emitting. The documented async filesystem crash window remains.
           const claims=g.get('receiptAttempts')||{};
           if(!claims[t.order.orderId]) {
@@ -174,7 +177,13 @@ function createRuntime(options={}) {
         else {
           let t;
           if(leaf==='status') {
-            if(p.online===true&&!msg.retain&&p.mode===s.mode&&p.modeEpoch===s.modeEpoch) {lastSeen[deviceId]=Date.now();statusDiagnostics[deviceId]={fw:p.fw,bootId:p.bootId,connectionId:p.connectionId};}
+            if(p.online===true&&!msg.retain&&p.mode===s.mode&&p.modeEpoch===s.modeEpoch) {
+              // keep_alive: only a newer uptime on the same boot/connection counts, so a replayed beat cannot fake presence.
+              const prev=lastUptime[deviceId];
+              const fresh=!prev||prev.bootId!==p.bootId||prev.connectionId!==p.connectionId||p.uptimeS>prev.uptimeS;
+              if(fresh) {lastUptime[deviceId]={bootId:p.bootId,connectionId:p.connectionId,uptimeS:p.uptimeS};lastSeen[deviceId]=Date.now();statusDiagnostics[deviceId]={fw:p.fw,bootId:p.bootId,connectionId:p.connectionId};persist.statusBeat(p,now);}
+              else logs.push(log(deviceId,'REJECTED',{reason:'stale-status'}));
+            }
             t=core.acknowledgeDeviceStatus(s,p,{retained:msg.retain===true&&p.online!==false},now);
             if(p.online===true&&t.result==='MODE_MISMATCH') mqtt.push(...projections(s,now),wire(deviceId,'command',{cmd:'ping'}));
           } else if(leaf==='inventory') t=core.applyInventoryCycle(s,p,registry,catalog,now);
@@ -190,7 +199,13 @@ function createRuntime(options={}) {
               t={state:next,baseRevision:s.revision,baseEpoch:s.modeEpoch,result:'SENSOR'};
             }
           }
-          if(t) {t.previousSession=s.session?.sessionId||p.sessionId||null;if(t.baseRevision!==undefined) apply(t);else if(!['PING','REPLAY','NOOP'].includes(t.result)) logs.push(log(deviceId,'REJECTED',{reason:t.result}));}
+          if(t) {
+            t.previousSession=s.session?.sessionId||p.sessionId||null;
+            if(t.baseRevision!==undefined) {
+              // Only committed cycles are persisted; replays and stale cycles never reach the database.
+              if(apply(t)&&leaf==='inventory') persist.tagReads({deviceId,sessionId:p.sessionId,cycle:p.cycle,ts:p.ts,epcs:p.epcs.map(epc=>({epc,known:Object.hasOwn(registry,epc)}))},now);
+            } else if(!['PING','REPLAY','NOOP'].includes(t.result)) logs.push(log(deviceId,'REJECTED',{reason:t.result}));
+          }
         }
       }
     } else if(msg.actionInput===true&&ready&&catalogReady) {
@@ -231,6 +246,7 @@ function createRuntime(options={}) {
         }
       }
     }
+    for(const entry of logs) persist.deviceEvent(entry,now);
     return [mqtt.length?mqtt:null,orders.length?orders:null,{payload:bundle(g,states[demo],now)},logs.length?logs:null];
   }
   return {dispatch};

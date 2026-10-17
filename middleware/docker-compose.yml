@@ -29,5 +29,9 @@ services:
       # Telegram receipt (main branch only); empty means the receipt step is skipped.
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+      # Neon pooled URL; empty disables persistence (checkout keeps working).
+      NEON_DATABASE_URL: ${NEON_DATABASE_URL:-}
+      # Upper bound of the writer retry backoff.
+      DB_WRITER_MAX_BACKOFF_MS: ${DB_WRITER_MAX_BACKOFF_MS:-60000}
       TZ: Asia/Ho_Chi_Minh
     restart: "no"

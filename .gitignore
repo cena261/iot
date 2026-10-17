@@ -21,6 +21,7 @@ middleware/node-red/data/.config.*.json
 middleware/node-red/data/*.backup
 middleware/node-red/data/.sessions.json
 middleware/node-red/data/.npm/
+middleware/node-red/data/outbox/
 evidence/tmp/
 !evidence/**
 evidence/tmp/**

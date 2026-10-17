@@ -65,7 +65,9 @@ module.exports = {
   functionGlobalContext: {
     checkoutCore: require('./lib/checkout-core.cjs'),
     bulkOrchestration: require('./lib/bulk-orchestration.cjs'),
-    bulkRuntime: require('./lib/bulk-orchestration.cjs').createRuntime(),
+    bulkRuntime: require('./lib/bulk-orchestration.cjs').createRuntime({
+      persist: require('./lib/db-writer.cjs').createWriter({url: process.env.NEON_DATABASE_URL, outboxPath: '/data/outbox/db-outbox.jsonl'}),
+    }),
   },
   functionExternalModules: false,
   editorTheme: {
