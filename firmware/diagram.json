@@ -164,6 +164,16 @@
         "color": "red",
         "bounce": "0"
       }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "pullTag5",
+      "top": -140.8,
+      "left": 259.2,
+      "rotate": 90,
+      "attrs": {
+        "value": "10000"
+      }
     }
   ],
   "connections": [
@@ -430,7 +440,7 @@
     ],
     [
       "tag5:1.r",
-      "esp32:D15",
+      "esp32:D35",
       "green",
       []
     ],
@@ -450,6 +460,18 @@
       "tag6:2.l",
       "esp32:GND.1",
       "black",
+      []
+    ],
+    [
+      "pullTag5:1",
+      "esp32:3V3",
+      "red",
+      []
+    ],
+    [
+      "pullTag5:2",
+      "esp32:D35",
+      "green",
       []
     ]
   ],

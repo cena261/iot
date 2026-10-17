@@ -424,7 +424,8 @@ void setup() {
   pinMode(RED_LED_PIN, OUTPUT);
   pinMode(CONFIRM_BUTTON_PIN, INPUT_PULLUP);
   pinMode(IR_SENSOR_PIN, INPUT_PULLUP);
-  for(uint8_t pin:AppConfig::TAG_SELECTOR_PINS) pinMode(pin,INPUT_PULLUP);
+  // GPIO34-39 are input-only without internal pull-ups; they rely on the external one.
+  for(uint8_t pin:AppConfig::TAG_SELECTOR_PINS) pinMode(pin,pin>=34?INPUT:INPUT_PULLUP);
   digitalWrite(GREEN_LED_PIN, LOW);
   digitalWrite(RED_LED_PIN, LOW);
   ledcSetup(BUZZER_CHANNEL, 1000, 8);

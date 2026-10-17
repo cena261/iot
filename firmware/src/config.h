@@ -40,7 +40,9 @@ constexpr uint8_t BUZZER_CHANNEL = 0;
 constexpr uint8_t CONFIRM_BUTTON_PIN = 32;
 constexpr uint8_t IR_SENSOR_PIN = 33;
 
-constexpr uint8_t TAG_SELECTOR_PINS[] = {2, 4, 13, 14, 15, 17};
+// tag5 uses input-only GPIO35 with an external 10 kOhm pull-up: in Wokwi, GPIO15
+// (strapping/JTAG MTDO) stays driven low after setup, even with a pull-up.
+constexpr uint8_t TAG_SELECTOR_PINS[] = {2, 4, 13, 14, 35, 17};
 constexpr uint32_t INVENTORY_CYCLE_GAP_MS = 300;
 
 constexpr uint16_t MQTT_PORT = 8883;
