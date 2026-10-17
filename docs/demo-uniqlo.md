@@ -29,6 +29,8 @@ Mỗi nút `tag1..tag6` tượng trưng cho một món có dán thẻ UHF. Bấm
 
 Tổng của 5 món đầu: 2 × 249.000 + 599.000 + 799.000 + 99.000 = **1.995.000 đ** (4 dòng, 5 chiếc).
 
+**Phần cứng thật:** các nút `tag1..tag6` thay cho đầu đọc UHF R200 và anten đặt dưới khoang giỏ. Danh mục linh kiện, giá, băng tần hợp lệ tại Việt Nam và bản vẽ vỏ: [hardware/bom.md](hardware/bom.md).
+
 ## Chuẩn bị trước giờ báo cáo
 
 1. **Nhánh và build:**
@@ -49,10 +51,11 @@ Tổng của 5 món đầu: 2 × 249.000 + 599.000 + 799.000 + 99.000 = **1.995.
 
 | # | Bạn làm | Người xem thấy | Câu nói |
 |---|---|---|---|
-| 1 | Bấm ▶ chạy mô phỏng, chờ khoảng 10 giây | LCD `SMART CHECKOUT / PLACE BASKET`. Tab khách hết trạng thái mất kết nối | "Quầy đã kết nối với server và sẵn sàng. Khách không cần quét từng món nữa, chỉ cần đặt giỏ vào." |
+| 1 | Bấm ▶ chạy mô phỏng, chờ khoảng 10 giây | Serial in `TX|auth|` rồi `AUTH_OK|` (thiết bị đã xác thực bằng chữ ký). LCD `SMART CHECKOUT / PLACE BASKET`. Tab khách hết trạng thái mất kết nối | "Quầy đã kết nối với server và sẵn sàng. Khách không cần quét từng món nữa, chỉ cần đặt giỏ vào." |
 | 2 | Bấm lần lượt **tag1 → tag5** | Mỗi lần bấm LCD hiện `TAG n ON / SELECTED n`, tới `SELECTED 5` | "Đây là bước khách bỏ 5 món vào giỏ: 2 áo AIRism, 1 sơ mi Linen, 1 quần Chino, 1 đôi tất." |
 | 3 | Bấm **Place Basket / IR** một lần | LCD `READING BASKET / PLEASE WAIT`, khoảng 1–2 giây sau là `BASKET READY / TOTAL 1995000`, LED xanh. Tab khách: **4 dòng, 5 chiếc, 1.995.000 đ**, nút **Xác nhận thanh toán** bật | "Cảm biến IR thấy giỏ, đầu đọc quét **hai vòng** cách nhau 300 ms để chắc chắn không sót thẻ. Node-RED tra từng mã thẻ ra sản phẩm và giá. Hai chiếc AIRism có 2 mã thẻ khác nhau nên được gộp thành 1 dòng số lượng 2. Mỗi chiếc áo có mã riêng, nên cùng một chiếc không bị tính hai lần." |
 | 4 | Bấm nút **Confirm** trên mạch (hoặc **Xác nhận thanh toán** trên tab khách) | LCD `CHECKOUT OK`, LED xanh, còi kêu. Tab khách: **Thanh toán mô phỏng thành công**, có mã đơn. Sau khoảng 5 giây quay về màn chờ | "Thanh toán xong, hệ thống tạo hóa đơn và mã đơn. Mỗi lần xác nhận dùng một mã dùng một lần, nên bấm đúp cũng không bị trừ tiền hai lần." |
+| 4b | Mở web app <http://127.0.0.1:3018> (đã đăng nhập sẵn), trang **Tổng quan** và **Đơn hàng** | Đơn vừa thanh toán xuất hiện với tổng 1.995.000 đ; doanh thu hôm nay tăng | "Mỗi đơn, mỗi lần đọc thẻ và tín hiệu sống của thiết bị đều được lưu vào Neon PostgreSQL + TimescaleDB. Đây là phần phân tích dữ liệu: doanh thu theo giờ, sản phẩm bán chạy, thời gian thanh toán." |
 | 5a | Giữ nguyên tag1–5, bấm thêm **tag6**, rồi bấm **Place Basket / IR** | LCD `CHECK BASKET / REMOVE / RESCAN`, LED đỏ, còi báo lỗi. Tab khách: nút thanh toán **bị khóa** | "Tình huống bất thường: trong giỏ có một món không có trong hệ thống, có thể là hàng chưa dán đúng thẻ hoặc hàng nơi khác. Hệ thống **từ chối cả giỏ**, không cho thanh toán một phần, để tránh khách mang ra một món chưa tính tiền." |
 | 5b | Bấm lại **tag6** để lấy món lạ ra, bấm **Làm lại** trên tab khách, rồi bấm **Place Basket / IR** | Lại về `BASKET READY / TOTAL 1995000`, nút thanh toán bật | "Nhân viên lấy món lạ ra, khách đặt lại giỏ, hệ thống đọc lại từ đầu và cho thanh toán bình thường." |
 | 6 | Chuyển sang **tab nhân viên** | Trạng thái kết nối, trạng thái phiên (epoch/revision/session), mục **Cảnh báo & EPC chưa xác định** có mã thẻ tag6, lịch sử đơn và doanh thu | "Đây là màn hình cho nhân viên. Mã thẻ lạ vừa rồi được ghi lại ở đây để kiểm tra. Bên dưới là lịch sử đơn và doanh thu." |

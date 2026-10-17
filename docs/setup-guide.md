@@ -200,3 +200,40 @@ Lấy giá trị `"id"` trong khối `"chat"` và dán vào `TELEGRAM_CHAT_ID`. 
 **Kiểm tra thành công:** thanh toán một đơn (bấm Confirm trên Wokwi hoặc nút Thanh toán trên dashboard), hóa đơn hiện trong chat Telegram, và `middleware/node-red/data/logs/events.jsonl` có dòng `"event":"RECEIPT_SENT"` cùng `orderId` của đơn đó.
 
 **Bảo mật:** token chỉ nằm trong `.env`, không bao giờ được commit và không bao giờ xuất hiện trong log. Node-RED dựng URL lúc chạy rồi xóa `msg.url` ngay sau khi gọi, nên log không chứa token. Nếu lỡ để lộ token, gửi `/revoke` cho BotFather rồi tạo token mới.
+
+## 11. Neon, xác thực thiết bị và web app phân tích (2026-10-17)
+
+### Neon PostgreSQL + TimescaleDB
+
+1. Tạo project trên Neon, vùng Singapore (`aws-ap-southeast-1`), PostgreSQL 18. Extension `timescaledb` có sẵn (chỉ tính năng Apache-2: không có compression hay continuous aggregates).
+2. Lấy connection string **pooled** (có `sslmode=require`) và ghi vào `.env` dưới tên `NEON_DATABASE_URL`. Không `source .env` trực tiếp vì URL có ký tự `&`; mọi script đọc qua `scripts/load-env.sh`.
+3. Trước lần migrate đầu tiên trên Neon, tạo branch làm điểm khôi phục, ví dụ `npx neon@latest branches create --name pre-migrate-001 --parent production`.
+4. Chạy:
+   ```bash
+   scripts/db.sh migrate   # áp dụng db/migrations/*.sql, mỗi file một transaction
+   scripts/db.sh seed      # products, rfid_tags, devices từ catalog.json / tag-registry.json
+   scripts/db.sh verify    # in DB_VERIFY_OK
+   ```
+   `scripts/db.sh psql -c "<sql>"` mở psql qua Docker (máy không cần cài psql).
+5. Node-RED đọc `NEON_DATABASE_URL` từ `docker-compose.yml`. URL rỗng thì tắt ghi database; thanh toán vẫn chạy bình thường.
+
+### Secret xác thực thiết bị
+
+```bash
+python3 -c "import secrets;print(secrets.token_hex(32))"
+```
+
+Ghi kết quả vào `.env` dưới tên `DEVICE_AUTH_SECRET` (64 ký tự hex thường). Firmware nhận secret lúc build, Node-RED nhận lúc chạy: sau khi đổi secret phải **build lại firmware** và **khởi động lại middleware**. Node-RED từ chối khởi động nếu thiếu secret. Chi tiết: [quyết định xác thực thiết bị](decisions/device-auth.md).
+
+### Web app phân tích
+
+1. Thêm `WEB_SESSION_SECRET` (64 hex, tạo như trên) vào `.env`. Web app dùng chung tài khoản với Node-RED Dashboard (`DASHBOARD_USER` / `DASHBOARD_HASH`) và đọc `NEON_DATABASE_URL`. Không tạo `web/.env*`.
+2. Cài và chạy:
+   ```bash
+   npm --prefix web install
+   scripts/web.sh build
+   scripts/web.sh start    # http://127.0.0.1:3018
+   scripts/web.sh stop     # in WEB_STOPPED
+   ```
+   Cổng 3018 cố định. Nếu `start` báo `WEB_PORT_BUSY|pid=…` thì chạy `scripts/web.sh stop` trước, không đổi cổng.
+3. Kiểm thử: `npm run test:web` (build web app, chạy trên một TimescaleDB tạm; cần cổng 3018 trống). Lệnh này không nằm trong `npm test` vì thời gian build.

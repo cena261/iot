@@ -4,6 +4,23 @@
 
 Ngày chạy: **2026-09-22**, trên nhánh `week-09`. Mọi con số dưới đây lấy trực tiếp từ output của các lệnh test trong cùng lần chạy, không ước lượng.
 
+## 0. Đợt Neon, xác thực thiết bị và web app (2026-10-17, nhánh `redesign/uniqlo-dayo`)
+
+Chạy trên máy đã rảnh (lần chạy khi máy đang chạy mô phỏng Wokwi bị quá tải làm system test hết thời gian chờ).
+
+| Bộ test | Lệnh | Số case | Kết quả |
+|---|---|---:|---|
+| Unit (logic giỏ, inventory, xác thực HMAC, firmware C++ so với Node) | `npm run test:unit` | 89 | `# fail 0` |
+| Integration (runtime canonical, chữ ký, chống stale-status, giới hạn FAIL) | `npm run test:integration` | 28 | `# fail 0` |
+| Database (migrate/seed/verify trên TimescaleDB tạm, idempotent) | `npm run test:db` | 1 | `# fail 0` |
+| Script kiểm tra log E2E | `npm run test:e2e-assert` | 9 | `# fail 0` |
+| System (Node-RED + Mosquitto + TimescaleDB tạm: dashboard, MQTT, ghi Neon, mất database, 6 ca xác thực) | `npm run test:system` | 19 | `# fail 0` |
+| Web app (build, chuyển hướng đăng nhập, Playwright đọc dữ liệu đã seed) | `npm run test:web` | 1 | `# fail 0` |
+
+`npm test` gồm unit, integration, db, e2e-assert và system; `test:web` chạy riêng vì phải build web app và cần cổng 3018 trống.
+
+Bằng chứng live (VS Code Wokwi + HiveMQ Cloud + Neon): `evidence/w09-baseline-*` (trước xác thực), `evidence/w09-auth-serial.log`, `evidence/w09-signed-checkout-serial.log` (`AUTH_OK`, 5 món, đơn 1.995.000 đ), `evidence/w09-neon-rows.txt` (dòng tương ứng trong Neon) và `evidence/w09-analytics.png` (web app).
+
 ## 1. Tổng hợp bộ test tự động
 
 | Bộ test | Lệnh | Số case | Kết quả |

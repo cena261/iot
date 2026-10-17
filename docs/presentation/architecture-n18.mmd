@@ -1,0 +1,54 @@
+%% N18 Smart Checkout mapped onto the reference slide (Smart Hydroponic Farming — System Design).
+%% Arrow labels: slide step number + real MQTT topic or table.
+flowchart LR
+  subgraph P1["Part 1: Device (ESP32)"]
+    SENS["Sensors: 6 tag selectors = UHF R200 output, Place Basket IR, Confirm button"]
+    FW["Firmware: auth state machine, HMAC signing (device_auth.cpp, mqtt_link.cpp)"]
+    ACT["Actuators: LCD1602, LED green/red, buzzer"]
+    SENS --> FW
+    FW --> ACT
+  end
+  subgraph BR["MQTT Broker (HiveMQ Cloud TLS)"]
+    TA["authentication: smartcheckout/{id}/auth, auth_result"]
+    TC["collect: inventory, sensor, rfid (signed mac)"]
+    TK["control: mode, display, command"]
+    TL["keep_alive: status every 20 s + LWT"]
+  end
+  subgraph P2["Part 2: MQTT services (Node-RED)"]
+    AUTH["Authentication service: device-auth.cjs, device-registry.cjs"]
+    COL["Collect service: inventory-core.cjs, bulk-orchestration.cjs"]
+    CTL["Control service: canonical runtime projections"]
+    KA["keep_alive service: presence 45 s, monotonic uptimeS"]
+    DBW["DB writer + durable outbox: db-writer.cjs"]
+  end
+  subgraph P3["Part 3: Web server app"]
+    NRD["Clients / dashboard: Node-RED Dashboard checkout + operations"]
+    REP["Data representation: Next.js pages (web/)"]
+    ANA["Data Analysis: analysis views with time_bucket"]
+    QRY["Database Query: web/src/lib/queries.ts"]
+  end
+  subgraph DB["Database (Neon PostgreSQL + TimescaleDB)"]
+    TBL[("orders, order_items, products, rfid_tags, devices")]
+    HYP[("hypertables: tag_reads, device_heartbeat, device_events")]
+  end
+  FW -->|"1a auth (nonce, ts, HMAC)"| TA
+  TA -->|"1b request"| AUTH
+  AUTH -.->|"1b devices.enabled"| TBL
+  AUTH -->|"1c auth_result PASS/FAIL (MAC)"| TA
+  TA -->|"1d derive session KEY"| FW
+  FW -->|"2a inventory/sensor + mac(KEY)"| TC
+  TC -->|"2b verify + validate"| COL
+  COL -->|"2b order, tag_reads, events"| DBW
+  CTL -->|"3a mode / display / command"| TK
+  TK -->|"3b render, LED, beep"| FW
+  FW -->|"4a status online, uptimeS"| TL
+  TL -->|"4b presence"| KA
+  KA -->|"4b device_heartbeat"| DBW
+  AUTH -->|"AUTH_PASS / AUTH_FAIL"| DBW
+  DBW --> TBL
+  DBW --> HYP
+  COL --> NRD
+  QRY --> TBL
+  QRY --> HYP
+  ANA --> QRY
+  REP --> ANA

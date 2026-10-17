@@ -1,0 +1,37 @@
+ets Jul 29 2019 12:21:46
+
+rst:0x1 (POWERON_RESET),boot:0x13 (SPI_FAST_FLASH_BOOT)
+configsip: 0, SPIWP:0xee
+clk_drv:0x00,q_drv:0x00,d_drv:0x00,cs0_drv:0x00,hd_drv:0x00,wp_drv:0x00
+mode:DIO, clock div:2
+load:0x3fff0030,len:1156
+load:0x40078000,len:11456
+ho 0 tail 12 room 4
+load:0x40080400,len:2972
+entry 0x400805dc
+READY
+WIFI_OK|ip=10.13.37.2|
+NTP_OK|
+MQTT_OK|reconnects=0|
+TX|auth|
+AUTH_OK|
+MODE_SYNC|boot=C8FE2E2A|conn=AB9C46BD|mode=BULK|epoch=7|ms=14584|
+TX|status|online=1|
+MODE_SYNC|boot=C8FE2E2A|conn=AB9C46BD|mode=BULK|epoch=7|ms=15265|
+TX|status|online=1|
+SELECTOR|tag=1|selected=1|count=1|
+SELECTOR|tag=2|selected=1|count=2|
+SELECTOR|tag=3|selected=1|count=3|
+SELECTOR|tag=4|selected=1|count=4|
+SELECTOR|tag=5|selected=1|count=5|
+TX|inventory|session=INV-C8FE2E2A-00000001|conn=AB9C46BD|cycle=1|count=5|seq=1|ms=25351|
+TX|inventory|session=INV-C8FE2E2A-00000001|conn=AB9C46BD|cycle=2|count=5|seq=2|ms=25669|
+MODE_SYNC|boot=C8FE2E2A|conn=AB9C46BD|mode=BULK|epoch=7|ms=25835|
+TX|status|online=1|
+MODE_SYNC|boot=C8FE2E2A|conn=AB9C46BD|mode=BULK|epoch=7|ms=26464|
+TX|status|online=1|
+RX|display|type=BASKET_READY|line1=BASKET READY|line2=TOTAL 1995000|session=INV-C8FE2E2A-00000001|epoch=7|order=|revision=76|ms=26578|
+TX|sensor|type=button|value=confirm|seq=3|ms=28928|
+MODE_SYNC|boot=C8FE2E2A|conn=AB9C46BD|mode=BULK|epoch=7|ms=29530|
+TX|status|online=1|
+RX|display|type=CHECKOUT_OK|line1=CHECKOUT OK|line2=TOTAL 1,995,000|session=INV-C8FE2E2A-00000001|epoch=7|order=ORD-20261017-0006|revision=77|ms=30096|
