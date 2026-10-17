@@ -103,4 +103,6 @@ class MqttLink {
   uint8_t sessionKey_[32] = {};
   uint32_t authDeadline_ = 0;
   uint32_t authRetryAt_ = 0;
+  uint32_t authRenewAt_ = 0;
+  bool secretValid_ = false;
 };

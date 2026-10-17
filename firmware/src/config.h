@@ -64,5 +64,8 @@ constexpr const char *DEVICE_AUTH_SECRET_VALUE = DEVICE_AUTH_SECRET;
 // A sent auth request with no verified answer is retried with a new nonce.
 constexpr uint32_t AUTH_TIMEOUT_MS = 5000;
 constexpr uint32_t AUTH_FAIL_RETRY_MS = 10000;
-constexpr uint32_t AUTH_REAUTH_RETRY_MS = 1000;
+// Session lifetime accepted from a PASS, and how early the device renews it.
+constexpr uint32_t AUTH_MIN_SESSION_S = 120;
+constexpr uint32_t AUTH_MAX_SESSION_S = 86400;
+constexpr uint32_t AUTH_RENEW_BEFORE_S = 60;
 }  // namespace AppConfig

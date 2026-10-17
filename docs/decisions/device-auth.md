@@ -26,7 +26,9 @@ Ngày: 2026-10-17. Mã nguồn: [`device-auth.cjs`](../../middleware/node-red/da
    - PASS: `{"schema":1,"deviceId","bootId","connectionId","nonce","result":"PASS","serverNonce","expiresInS":86400,"mac"}`.
    - FAIL: thay `serverNonce`/`expiresInS` bằng `"reason"`.
    - `mac = HMAC-SHA256(S, "result|deviceId|bootId|connectionId|nonce|result|" + (serverNonce hoặc reason))`.
-   - Với `bad-request` và `reauth-required`, server có thể không biết nonce hợp lệ nên gửi `nonce:""`; thiết bị chỉ nhận FAIL này khi `mac` khớp với `nonce=""`.
+   - Với `bad-request` và `reauth-required`, server có thể không biết nonce hợp lệ nên gửi `nonce:""`. Thiết bị chỉ nhận FAIL này khi `mac` khớp với `nonce=""`, và chỉ ở đúng trạng thái: `bad-request` khi đang chờ trả lời, `reauth-required` khi đã xác thực. Nhờ vậy một FAIL bị phát lại hoặc bị khiêu khích không thể khóa thiết bị đang hoạt động.
+   - Server không trả lời (và không ký) request có `bootId`/`connectionId` sai dạng 8 hex in hoa, vì ký `|` trong trường sẽ làm chuỗi MAC mơ hồ.
+   - Mọi câu trả lời FAIL bị giới hạn 1 lần mỗi 5 s cho mỗi bộ thiết bị/boot/kết nối.
    - Thiết bị bỏ qua mọi `auth_result` sai bootId, connectionId, nonce hoặc mac.
 4. **Khóa phiên:** `K = HMAC-SHA256(S, "session|deviceId|bootId|connectionId|nonce|serverNonce")`, 32 byte, hai bên tự tính.
 5. **Uplink có chữ ký:** lấy JSON `body` như trước (kết thúc bằng `}`):
@@ -36,12 +38,14 @@ Ngày: 2026-10-17. Mã nguồn: [`device-auth.cjs`](../../middleware/node-red/da
    Node-RED kiểm tra trên **chuỗi gốc** nhận được (không serialize lại JSON): chuỗi phải kết thúc bằng `,"mac":"` + 64 hex + `"}`, và 74 ký tự cuối được thay bằng `,"mac":""}` để ra canonical.
 6. **LWT không ký.** `status` với `online:false` được cố định lúc CONNECT, trước khi xác thực. Tác dụng duy nhất của nó là hủy phiên, tức là an toàn.
 7. **Từ chối uplink:**
-   - không có phiên còn hạn khớp bootId/connectionId → `unauthenticated`, Node-RED gửi `auth_result` FAIL `reauth-required` (`nonce:""`), tối đa 1 lần mỗi 5 s;
+   - không có phiên còn hạn khớp bootId/connectionId → `unauthenticated`, Node-RED gửi `auth_result` FAIL `reauth-required` (`nonce:""`), tối đa 1 lần mỗi 5 s cho mỗi boot/kết nối;
    - sai chữ ký → `bad-mac`.
    Phiên chỉ nằm trong bộ nhớ, nên Node-RED khởi động lại thì thiết bị phải xác thực lại.
 8. **Thiết bị:**
    - chỉ gửi `auth` cho tới khi nhận PASS hợp lệ; sau PASS in `AUTH_OK|` và gửi `status` như cũ;
-   - FAIL hợp lệ: in `AUTH_FAIL|reason=<r>|`, LCD hiện `AUTH FAILED` / `CHECK DEVICE`, thử lại sau 10 s (1 s với `reauth-required`);
+   - FAIL hợp lệ: in `AUTH_FAIL|reason=<r>|`, LCD hiện `AUTH FAILED` / `CHECK DEVICE`, thử lại sau 10 s;
+   - `reauth-required` khi đang hoạt động: in `AUTH_REAUTH|` và xác thực lại ngay, không khóa;
+   - xác thực lại trước khi phiên hết hạn (`expiresInS` − 60 s), nên không có lần bấm nào gặp phiên đã hết hạn;
    - sau 5 s không có câu trả lời hợp lệ: in `AUTH_TIMEOUT|` và gửi lại với nonce mới.
 9. **Registry (`devices`):** chỉ dòng `enabled=false` mới chặn thiết bị. Node-RED chỉ truy vấn Neon khi thiết bị có uplink trong 10 phút gần nhất, chu kỳ `DEVICE_REGISTRY_REFRESH_MS` (mặc định 10 phút), để compute Neon Free được ngủ khi rảnh. Mất kết nối database thì dùng bản registry gần nhất; chưa có bản nào thì chỉ dùng danh sách `DEVICE_ID`, nên thanh toán không phụ thuộc Neon.
 

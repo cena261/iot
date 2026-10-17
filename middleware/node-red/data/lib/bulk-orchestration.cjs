@@ -41,7 +41,7 @@ function createRuntime(options={}) {
   const authOptions=options.auth||{};
   if(typeof authOptions.secretHex!=='string'||!/^[0-9a-f]{64}$/.test(authOptions.secretHex)||!authOptions.registry) throw new Error('auth secret required');
   const secretHex=authOptions.secretHex,deviceRegistry=authOptions.registry;
-  const authSessions=new Map(),seenNonces=new Map(),reauthSentAt={},badRequestSentAt={}; // sessions live in memory: a restart forces re-auth
+  const authSessions=new Map(),seenNonces=new Map(),failSentAt=new Map(); // sessions live in memory: a restart forces re-auth
   const SIGNED_LEAVES=['inventory','rfid','sensor'],SESSION_TTL_S=86400,FAIL_REPLY_GAP_MS=5000;
   const holdMs=Math.min(10000,Math.max(2000,Number(process.env.CHECKOUT_SUCCESS_HOLD_MS)||5000));
   const limits={idleMs:Math.min(86400,Math.max(30,Number(process.env.CART_IDLE_TIMEOUT_S)||300))*1000};
@@ -49,25 +49,33 @@ function createRuntime(options={}) {
   const clone=x=>JSON.parse(JSON.stringify(x));
   function log(deviceId,event,fields={}) {return {deviceId,event,fields};}
   // auth_result is MAC'd with the shared secret so the device can reject a forged answer.
+  // Only well-formed identities are ever signed: '|' in a field would make the MAC text ambiguous.
+  const ID8=/^[0-9A-F]{8}$/;
   function authResult(deviceId,p,fields) {
-    const r={schema:1,deviceId,bootId:typeof p?.bootId==='string'?p.bootId:'',connectionId:typeof p?.connectionId==='string'?p.connectionId:'',nonce:'',...fields};
+    if(!ID8.test(p?.bootId)||!ID8.test(p?.connectionId)) return null;
+    const r={schema:1,deviceId,bootId:p.bootId,connectionId:p.connectionId,nonce:'',...fields};
     return wire(deviceId,'auth_result',{...r,mac:deviceAuth.resultMac(secretHex,r)});
   }
-  function failReply(deviceId,p,reason,sentAt) {
-    if(Date.now()-(sentAt[deviceId]||0)<FAIL_REPLY_GAP_MS) return null;
-    sentAt[deviceId]=Date.now();
-    return authResult(deviceId,p,{result:'FAIL',reason});
+  // Every FAIL answer is limited to one per 5 s per device/boot/connection, so a
+  // flood costs neither broker messages nor a burst of answers; stale keys are pruned.
+  function failReply(deviceId,p,fields) {
+    const now=Date.now(),key=`${deviceId}|${p?.bootId}|${p?.connectionId}`;
+    for(const [k,at] of failSentAt) if(now-at>=FAIL_REPLY_GAP_MS) failSentAt.delete(k);
+    if(failSentAt.has(key)) return null;
+    const reply=authResult(deviceId,p,{result:'FAIL',...fields});
+    if(reply) failSentAt.set(key,now);
+    return reply;
   }
   function handleAuth(deviceId,p,check,retained,mqtt,logs) {
     if(retained) {logs.push(log(deviceId,'REJECTED',{reason:'retained'}));return;}
     if(!check.ok) {
-      const reply=failReply(deviceId,p,'bad-request',badRequestSentAt);if(reply) mqtt.push(reply);
+      const reply=failReply(deviceId,p,{reason:'bad-request'});if(reply) mqtt.push(reply);
       logs.push(log(deviceId,'AUTH_FAIL',{reason:'bad-request'}));return;
     }
     deviceRegistry.touch(deviceId);
     const result=deviceAuth.checkAuthRequest(p,{secretHex,allowed,isDisabled:id=>deviceRegistry.isDisabled(id),nowS:Math.floor(Date.now()/1000),seen:seenNonces});
     if(!result.ok) {
-      mqtt.push(authResult(deviceId,p,{nonce:p.nonce,result:'FAIL',reason:result.reason}));
+      const reply=failReply(deviceId,p,{nonce:p.nonce,reason:result.reason});if(reply) mqtt.push(reply);
       logs.push(log(deviceId,'AUTH_FAIL',{reason:result.reason}));return;
     }
     const serverNonce=deviceAuth.newNonce();
@@ -84,7 +92,7 @@ function createRuntime(options={}) {
     else if(typeof text!=='string'||!deviceAuth.verifyUplink(session.key,text).ok) reason='bad-mac';
     if(!reason) {deviceRegistry.touch(deviceId);return true;}
     logs.push(log(deviceId,'REJECTED',{reason}));
-    if(reason==='unauthenticated') {const reply=failReply(deviceId,p,'reauth-required',reauthSentAt);if(reply) mqtt.push(reply);}
+    if(reason==='unauthenticated') {const reply=failReply(deviceId,p,{reason:'reauth-required'});if(reply) mqtt.push(reply);}
     return false;
   }
   function wire(deviceId,leaf,payload,retain=false) {return {topic:`smartcheckout/${deviceId}/${leaf}`,payload:JSON.stringify(payload),retain,qos:1};}

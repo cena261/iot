@@ -43,7 +43,7 @@ Chi tiết và lý do: [quyết định xác thực thiết bị](decisions/devi
 - Node-RED kiểm tra trên chuỗi gốc nhận được; không serialize lại JSON.
 - Lý do từ chối:
   - `bad-mac-format`: có `mac` nhưng không phải 64 hex thường;
-  - `unauthenticated`: chưa có phiên còn hạn cho bootId/connectionId này; Node-RED trả `auth_result` FAIL `reauth-required` (`nonce:""`, tối đa 1 lần mỗi 5 s);
+  - `unauthenticated`: chưa có phiên còn hạn cho bootId/connectionId này; Node-RED trả `auth_result` FAIL `reauth-required` (`nonce:""`, tối đa 1 lần mỗi 5 s cho mỗi boot/kết nối);
   - `bad-mac`: chữ ký sai hoặc `mac` không nằm cuối chuỗi;
   - `stale-status`: `status` có `uptimeS` không tăng trên cùng boot/connection.
 - Lý do FAIL của `auth`: `bad-request`, `unknown-device`, `device-disabled`, `stale-ts`, `replayed-nonce`, `bad-mac`.
