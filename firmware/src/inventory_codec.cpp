@@ -24,9 +24,10 @@ bool build(char *out, size_t capacity, const char *deviceId,
     tags.add(epcs[i]);
   }
   const size_t size = measureJson(doc);
-  // MQTT fixed header + topic length + packet id, including a conservative bound.
+  // MQTT fixed header + topic length + packet id, including a conservative bound,
+  // plus the 74-byte ,"mac":"…" suffix that signing appends.
   const size_t packet = size + strlen(deviceId) + strlen("smartcheckout//inventory") + 9;
-  if (size + 1 > capacity || packet >= 1024) return false;
+  if (size + 75 > capacity || packet + 74 >= 1024) return false;
   return serializeJson(doc, out, capacity) == size;
 }
 }

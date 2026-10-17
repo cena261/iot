@@ -33,5 +33,9 @@ services:
       NEON_DATABASE_URL: ${NEON_DATABASE_URL:-}
       # Upper bound of the writer retry backoff.
       DB_WRITER_MAX_BACKOFF_MS: ${DB_WRITER_MAX_BACKOFF_MS:-60000}
+      # Shared device secret (64 hex); Node-RED refuses to start without it.
+      DEVICE_AUTH_SECRET: ${DEVICE_AUTH_SECRET:?DEVICE_AUTH_SECRET missing in .env}
+      # Device registry refresh (ms); Neon is only queried while the device is active.
+      DEVICE_REGISTRY_REFRESH_MS: ${DEVICE_REGISTRY_REFRESH_MS:-600000}
       TZ: Asia/Ho_Chi_Minh
     restart: "no"

@@ -5,6 +5,7 @@
 #pragma once
 
 #include <Arduino.h>
+#include <ArduinoJson.h>
 #include <PubSubClient.h>
 #include <WiFiClientSecure.h>
 
@@ -31,9 +32,12 @@ class MqttLink {
 
   using ModeHandler = void (*)(const ModeMessage &message);
   using LinkHandler = void (*)();
+  using AuthFailHandler = void (*)(const char *reason);
   void begin(CommandHandler commandHandler, DisplayHandler displayHandler,
              ModeHandler modeHandler, LinkHandler linkHandler);
-  bool synchronized() const { return linkUp_ && modeKnown_; }
+  // Inputs are only sent once the session is authenticated (AUTH_OK).
+  bool synchronized() const { return linkUp_ && modeKnown_ && authState_ == AuthState::Ok; }
+  void onAuthFail(AuthFailHandler handler) { authFailHandler_ = handler; }
   bool bulk() const { return strcmp(mode_, "BULK") == 0; }
   uint64_t epoch() const { return modeEpoch_; }
   const char *bootId() const { return bootId_; }
@@ -56,7 +60,11 @@ class MqttLink {
   static MqttLink *instance_;
   static void receiveThunk(char *topic, byte *payload, unsigned int length);
 
+  enum class AuthState { Idle, Pending, Ok, Failed };
+
   void receive(char *topic, byte *payload, unsigned int length);
+  void receiveAuthResult(JsonDocument &document);
+  void startAuth();
   void serviceWifiAndTime();
   void attemptConnect();
   void scheduleRetry();
@@ -88,4 +96,11 @@ class MqttLink {
   bool connectedOnce_ = false;
   bool dropRequested_ = false;
   bool linkUp_ = false;
+  AuthFailHandler authFailHandler_ = nullptr;
+  AuthState authState_ = AuthState::Idle;
+  char authNonce_[17] = {};
+  uint8_t secret_[32] = {};
+  uint8_t sessionKey_[32] = {};
+  uint32_t authDeadline_ = 0;
+  uint32_t authRetryAt_ = 0;
 };

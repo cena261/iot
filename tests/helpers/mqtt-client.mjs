@@ -59,6 +59,11 @@ export async function connectTester(topics, { onMessage, onClose } = {}) {
       return client.publishAsync(topic, JSON.stringify(payload), { qos: 1, retain: false });
     },
 
+    // Publishes text exactly as given, e.g. a signed payload whose bytes the MAC covers.
+    publishRaw(topic, text) {
+      return client.publishAsync(topic, text, { qos: 1, retain: false });
+    },
+
     // Resolves with the first matching message received after `since` (default:
     // now). Retained messages are ignored unless includeRetained is set, so a
     // stale retained value can never satisfy a live expectation.

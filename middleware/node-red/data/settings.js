@@ -11,6 +11,11 @@ if (!adminUser || !adminHash || !dashboardUser || !dashboardHash) {
   // Refuse to start the editor or the dashboard without a login.
   throw new Error('NODE_RED_ADMIN_USER/HASH and DASHBOARD_USER/HASH must be set');
 }
+const deviceAuthSecret = process.env.DEVICE_AUTH_SECRET;
+if (!/^[0-9a-f]{64}$/.test(deviceAuthSecret || '')) {
+  // Refuse to accept device uplinks without the shared device secret.
+  throw new Error('DEVICE_AUTH_SECRET must be 64 lowercase hex characters');
+}
 
 // Dashboard 2.0 attaches socket.io to the raw HTTP server, outside httpNodeAuth,
 // so every socket.io namespace connect is checked here against the same login.
@@ -67,6 +72,10 @@ module.exports = {
     bulkOrchestration: require('./lib/bulk-orchestration.cjs'),
     bulkRuntime: require('./lib/bulk-orchestration.cjs').createRuntime({
       persist: require('./lib/db-writer.cjs').createWriter({url: process.env.NEON_DATABASE_URL, outboxPath: '/data/outbox/db-outbox.jsonl'}),
+      auth: {
+        secretHex: deviceAuthSecret,
+        registry: require('./lib/device-registry.cjs').createRegistry({url: process.env.NEON_DATABASE_URL, refreshMs: Number(process.env.DEVICE_REGISTRY_REFRESH_MS) || 600000}),
+      },
     }),
   },
   functionExternalModules: false,

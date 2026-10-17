@@ -10,6 +10,7 @@
 
 #include "ca_cert.h"
 #include "config.h"
+#include "device_auth.h"
 #include "inventory_codec.h"
 #include <esp_system.h>
 
@@ -23,6 +24,20 @@ bool isOneOf(const char *value, const char *const *allowed, size_t count) {
     if (strcmp(value, allowed[index]) == 0) return true;
   }
   return false;
+}
+
+bool isSignedLeaf(const char *leaf) {
+  return strcmp(leaf, "inventory") == 0 || strcmp(leaf, "rfid") == 0 ||
+         strcmp(leaf, "sensor") == 0 || strcmp(leaf, "status") == 0;
+}
+
+bool isLowerHex(const char *value, size_t length) {
+  if (value == nullptr || strlen(value) != length) return false;
+  for (size_t i = 0; i < length; ++i) {
+    const char c = value[i];
+    if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return false;
+  }
+  return true;
 }
 
 bool isDisplayText(const char *value) {
@@ -46,6 +61,7 @@ void MqttLink::begin(CommandHandler commandHandler,
                      DisplayHandler displayHandler, ModeHandler modeHandler, LinkHandler linkHandler) {
   modeHandler_ = modeHandler; linkHandler_ = linkHandler;
   snprintf(bootId_, sizeof(bootId_), "%08lX", static_cast<unsigned long>(esp_random()));
+  DeviceAuth::hexToBytes(AppConfig::DEVICE_AUTH_SECRET_VALUE, secret_, sizeof(secret_));
   commandHandler_ = commandHandler;
   displayHandler_ = displayHandler;
   instance_ = this;
@@ -71,7 +87,14 @@ void MqttLink::loop() {
 
   if (client_.connected()) {
     client_.loop();
-    if (modeReceived_ && millis()-lastStatusAt_ >= 20000) publishStatus();
+    // keep_alive only flows on an authenticated session.
+    if (authState_ == AuthState::Ok && modeReceived_ && millis()-lastStatusAt_ >= 20000) publishStatus();
+    if (authState_ == AuthState::Pending && static_cast<int32_t>(millis() - authDeadline_) >= 0) {
+      Serial.println("AUTH_TIMEOUT|");
+      startAuth();
+    } else if (authState_ == AuthState::Failed && static_cast<int32_t>(millis() - authRetryAt_) >= 0) {
+      startAuth();
+    }
     if (dropRequested_) {
       dropRequested_ = false;
       linkUp_ = false;
@@ -142,6 +165,8 @@ void MqttLink::attemptConnect() {
   char displayTopic[96];
   char offlinePayload[192];
   char modeTopic[96];
+  char authResultTopic[96];
+  authState_ = AuthState::Idle;
   modeKnown_ = false;
       modeReceived_ = false;
   if (linkHandler_) linkHandler_();
@@ -151,6 +176,7 @@ void MqttLink::attemptConnect() {
   buildTopic(statusTopic, sizeof(statusTopic), "status");
   buildTopic(commandTopic, sizeof(commandTopic), "command");
   buildTopic(displayTopic, sizeof(displayTopic), "display");
+  buildTopic(authResultTopic, sizeof(authResultTopic), "auth_result");
   snprintf(offlinePayload, sizeof(offlinePayload),
            "{\"deviceId\":\"%s\",\"bootId\":\"%s\",\"connectionId\":\"%s\",\"online\":false}",
            AppConfig::DEVICE_ID_VALUE, bootId_, connectionId_);
@@ -167,14 +193,78 @@ void MqttLink::attemptConnect() {
   client_.subscribe(commandTopic, 1);
   client_.subscribe(displayTopic, 1);
   client_.subscribe(modeTopic, 1);
+  client_.subscribe(authResultTopic, 1);
   if (connectedOnce_) ++reconnects_;
   connectedOnce_ = true;
   linkUp_ = true;
   connectedAt_ = millis();
   retryDelayMs_ = 1000;
-  publishStatus();
   Serial.printf("MQTT_OK|reconnects=%lu|\n",
                 static_cast<unsigned long>(reconnects_));
+  // Nothing but `auth` is sent until a verified PASS arrives.
+  startAuth();
+}
+
+// Sends a fresh auth request: a new nonce, NTP time and an HMAC with the secret.
+void MqttLink::startAuth() {
+  char macHex[65];
+  char payload[256];
+  char topic[96];
+  const uint32_t ts = static_cast<uint32_t>(time(nullptr));
+  snprintf(authNonce_, sizeof(authNonce_), "%08lx%08lx", static_cast<unsigned long>(esp_random()),
+           static_cast<unsigned long>(esp_random()));
+  authState_ = AuthState::Pending;
+  authDeadline_ = millis() + AppConfig::AUTH_TIMEOUT_MS;
+  if (!DeviceAuth::authMacHex(secret_, AppConfig::DEVICE_ID_VALUE, bootId_, connectionId_, ts, authNonce_, macHex)) {
+    Serial.println("AUTH_FAIL|reason=local-mac|");
+    return;
+  }
+  snprintf(payload, sizeof(payload),
+           "{\"schema\":1,\"deviceId\":\"%s\",\"bootId\":\"%s\",\"connectionId\":\"%s\",\"ts\":%lu,\"nonce\":\"%s\",\"mac\":\"%s\"}",
+           AppConfig::DEVICE_ID_VALUE, bootId_, connectionId_, static_cast<unsigned long>(ts), authNonce_, macHex);
+  buildTopic(topic, sizeof(topic), "auth");
+  if (client_.publish(topic, payload, false)) Serial.println("TX|auth|");
+}
+
+// Accepts only an auth_result for this boot/connection whose MAC verifies with
+// the secret, and whose nonce is the pending one (or "" for a FAIL the server
+// sends without a nonce). A forged PASS or FAIL is ignored.
+void MqttLink::receiveAuthResult(JsonDocument &document) {
+  const char *id = document["deviceId"] | "";
+  const char *boot = document["bootId"] | "";
+  const char *conn = document["connectionId"] | "";
+  const char *nonce = document["nonce"] | "";
+  const char *result = document["result"] | "";
+  const char *serverNonce = document["serverNonce"] | "";
+  const char *reason = document["reason"] | "";
+  const char *mac = document["mac"] | "";
+  const bool pass = strcmp(result, "PASS") == 0, fail = strcmp(result, "FAIL") == 0;
+  const bool nonceOk = (authState_ == AuthState::Pending && strcmp(nonce, authNonce_) == 0) ||
+                       (fail && nonce[0] == '\0' &&
+                        (strcmp(reason, "reauth-required") == 0 || strcmp(reason, "bad-request") == 0));
+  char expected[65];
+  if (strcmp(id, AppConfig::DEVICE_ID_VALUE) || strcmp(boot, bootId_) || strcmp(conn, connectionId_) ||
+      !nonceOk || !(pass ? isLowerHex(serverNonce, 16) : fail && isDisplayText(reason) && strlen(reason) < 32) ||
+      !DeviceAuth::resultMacHex(secret_, id, boot, conn, nonce, result, pass ? serverNonce : reason, expected) ||
+      !DeviceAuth::macEquals(mac, expected)) {
+    Serial.println("RX_INVALID|topic=auth_result|");
+    return;
+  }
+  if (pass) {
+    if (!DeviceAuth::deriveSessionKey(secret_, id, boot, conn, authNonce_, serverNonce, sessionKey_)) return;
+    authState_ = AuthState::Ok;
+    Serial.println("AUTH_OK|");
+    publishStatus();
+    return;
+  }
+  const bool wasOk = authState_ == AuthState::Ok;
+  authState_ = AuthState::Failed;
+  modeKnown_ = false;
+  authRetryAt_ = millis() + (strcmp(reason, "reauth-required") == 0 ? AppConfig::AUTH_REAUTH_RETRY_MS
+                                                                     : AppConfig::AUTH_FAIL_RETRY_MS);
+  Serial.printf("AUTH_FAIL|reason=%s|\n", reason);
+  if (wasOk && linkHandler_) linkHandler_();
+  if (authFailHandler_) authFailHandler_(reason);
 }
 
 void MqttLink::scheduleRetry() {
@@ -286,6 +376,10 @@ void MqttLink::receive(char *topic, byte *payload, unsigned int length) {
 
   const char *leaf = strrchr(topic, '/');
   leaf = leaf == nullptr ? topic : leaf + 1;
+  if (strcmp(leaf, "auth_result") == 0) {
+    receiveAuthResult(document);
+    return;
+  }
   if (strcmp(leaf, "mode") == 0) {
     const char *mode = document["mode"] | "";
     const char *id = document["deviceId"] | "";
@@ -386,7 +480,14 @@ bool MqttLink::publishJson(const char *leaf, const char *payload,
   if (!client_.connected()) return false;
   char topic[96];
   buildTopic(topic, sizeof(topic), leaf);
-  return client_.publish(topic, payload, retained);
+  if (!isSignedLeaf(leaf)) return client_.publish(topic, payload, retained);
+  if (authState_ != AuthState::Ok) return false;
+  char wire[AppConfig::MQTT_BUFFER_SIZE];
+  if (!DeviceAuth::signBody(sessionKey_, payload, wire, sizeof(wire))) {
+    Serial.printf("TX_TOO_LARGE|leaf=%s|\n", leaf);
+    return false;
+  }
+  return client_.publish(topic, wire, retained);
 }
 
 void MqttLink::printInvalid(const char *topic) const {

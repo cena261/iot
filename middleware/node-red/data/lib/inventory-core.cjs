@@ -26,10 +26,14 @@ function validateEvent(topic, p, allowedDeviceIds = []) {
   if(!allowedDeviceIds.includes(deviceId)) return reject('unknown-device');
   if(!p || p.deviceId!==deviceId) return reject('device-mismatch');
   const common=['deviceId','bootId','connectionId','modeEpoch','seq','ms','ts'];
-  const fields={inventory:[...common,'schema','sessionId','cycle','complete','source','epcs'],rfid:[...common,'uid'],sensor:[...common,'type','value','sessionId'],status:['deviceId','bootId','connectionId','online','mode','modeEpoch','fw','ip','rssi','uptimeS']};
+  const fields={inventory:[...common,'schema','sessionId','cycle','complete','source','epcs','mac'],rfid:[...common,'uid','mac'],sensor:[...common,'type','value','sessionId','mac'],status:['deviceId','bootId','connectionId','online','mode','modeEpoch','fw','ip','rssi','uptimeS','mac'],auth:['schema','deviceId','bootId','connectionId','ts','nonce','mac']};
   if(!fields[leaf]) return reject('bad-leaf');
   if(!exact(p,fields[leaf])) return reject('unknown-field');
+  // A missing mac is left to the runtime, which answers it as unauthenticated.
+  if(p.mac!==undefined && (typeof p.mac!=='string' || !/^[0-9a-f]{64}$/.test(p.mac))) return reject('bad-mac-format');
   if(!HEX.test(p.bootId) || !HEX.test(p.connectionId)) return reject('bad-identity');
+  // auth has no seq/ms, so it is checked before the clock fields.
+  if(leaf==='auth') return p.schema===1 && uint(p.ts) && typeof p.nonce==='string' && /^[0-9a-f]{16}$/.test(p.nonce) && typeof p.mac==='string' ? {ok:true,deviceId,leaf} : reject('bad-request');
   if(leaf==='status') {
     if(p.online===false) return exact(p,['deviceId','bootId','connectionId','online']) ? {ok:true,deviceId,leaf} : reject('bad-lwt');
     if(p.online!==true || !INGESTION_MODES.includes(p.mode) || !uint(p.modeEpoch) || typeof p.fw!=='string' || p.fw.length>32 || typeof p.ip!=='string' || p.ip.length>45 || !Number.isInteger(p.rssi) || p.rssi < -150 || p.rssi>0 || !uint(p.uptimeS,0xffffffff)) return reject('bad-status');

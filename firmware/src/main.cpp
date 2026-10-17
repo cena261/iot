@@ -96,6 +96,11 @@ void showLocalMessage(const char *line1, const char *line2, uint32_t holdMs) {
   printPaddedLine(line2, 1);
 }
 
+// A verified auth FAIL: the device stays silent until it authenticates again.
+void handleAuthFail(const char *) {
+  showLocalMessage("AUTH FAILED", "CHECK DEVICE", AppConfig::AUTH_FAIL_RETRY_MS);
+}
+
 void setFeedback(bool success, uint32_t durationMs) {
   digitalWrite(GREEN_LED_PIN, success ? HIGH : LOW);
   digitalWrite(RED_LED_PIN, success ? LOW : HIGH);
@@ -430,6 +435,7 @@ void setup() {
   lcd.backlight();
   showReady();
   Serial.println("READY");
+  mqttLink.onAuthFail(handleAuthFail);
   mqttLink.begin(handleMqttCommand, handleMqttDisplay, handleMqttMode, resetMqttGeneration);
 }
 

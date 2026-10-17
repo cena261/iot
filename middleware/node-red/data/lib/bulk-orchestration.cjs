@@ -1,5 +1,6 @@
 'use strict';
 const core = require('./checkout-core.cjs');
+const deviceAuth = require('./device-auth.cjs');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -37,11 +38,55 @@ function createRuntime(options={}) {
   const lastSeen={},statusDiagnostics={};
   const persist=options.persist||{order(){},tagReads(){},statusBeat(){},deviceEvent(){}};
   const lastUptime={}; // deviceId -> {bootId, connectionId, uptimeS}
+  const authOptions=options.auth||{};
+  if(typeof authOptions.secretHex!=='string'||!/^[0-9a-f]{64}$/.test(authOptions.secretHex)||!authOptions.registry) throw new Error('auth secret required');
+  const secretHex=authOptions.secretHex,deviceRegistry=authOptions.registry;
+  const authSessions=new Map(),seenNonces=new Map(),reauthSentAt={},badRequestSentAt={}; // sessions live in memory: a restart forces re-auth
+  const SIGNED_LEAVES=['inventory','rfid','sensor'],SESSION_TTL_S=86400,FAIL_REPLY_GAP_MS=5000;
   const holdMs=Math.min(10000,Math.max(2000,Number(process.env.CHECKOUT_SUCCESS_HOLD_MS)||5000));
   const limits={idleMs:Math.min(86400,Math.max(30,Number(process.env.CART_IDLE_TIMEOUT_S)||300))*1000};
   const tokenTtl=120000;
   const clone=x=>JSON.parse(JSON.stringify(x));
   function log(deviceId,event,fields={}) {return {deviceId,event,fields};}
+  // auth_result is MAC'd with the shared secret so the device can reject a forged answer.
+  function authResult(deviceId,p,fields) {
+    const r={schema:1,deviceId,bootId:typeof p?.bootId==='string'?p.bootId:'',connectionId:typeof p?.connectionId==='string'?p.connectionId:'',nonce:'',...fields};
+    return wire(deviceId,'auth_result',{...r,mac:deviceAuth.resultMac(secretHex,r)});
+  }
+  function failReply(deviceId,p,reason,sentAt) {
+    if(Date.now()-(sentAt[deviceId]||0)<FAIL_REPLY_GAP_MS) return null;
+    sentAt[deviceId]=Date.now();
+    return authResult(deviceId,p,{result:'FAIL',reason});
+  }
+  function handleAuth(deviceId,p,check,retained,mqtt,logs) {
+    if(retained) {logs.push(log(deviceId,'REJECTED',{reason:'retained'}));return;}
+    if(!check.ok) {
+      const reply=failReply(deviceId,p,'bad-request',badRequestSentAt);if(reply) mqtt.push(reply);
+      logs.push(log(deviceId,'AUTH_FAIL',{reason:'bad-request'}));return;
+    }
+    deviceRegistry.touch(deviceId);
+    const result=deviceAuth.checkAuthRequest(p,{secretHex,allowed,isDisabled:id=>deviceRegistry.isDisabled(id),nowS:Math.floor(Date.now()/1000),seen:seenNonces});
+    if(!result.ok) {
+      mqtt.push(authResult(deviceId,p,{nonce:p.nonce,result:'FAIL',reason:result.reason}));
+      logs.push(log(deviceId,'AUTH_FAIL',{reason:result.reason}));return;
+    }
+    const serverNonce=deviceAuth.newNonce();
+    authSessions.set(deviceId,{bootId:p.bootId,connectionId:p.connectionId,key:deviceAuth.deriveSessionKey(secretHex,p,serverNonce),expiresAt:Date.now()+SESSION_TTL_S*1000});
+    mqtt.push(authResult(deviceId,p,{nonce:p.nonce,result:'PASS',serverNonce,expiresInS:SESSION_TTL_S}));
+    logs.push(log(deviceId,'AUTH_PASS',{bootId:p.bootId,connectionId:p.connectionId}));
+  }
+  // Signed leaves need a live session for this boot/connection and a MAC over the original wire text.
+  function uplinkAuthorized(deviceId,leaf,p,raw,mqtt,logs) {
+    if(!SIGNED_LEAVES.includes(leaf)&&!(leaf==='status'&&p.online===true)) return true;
+    const session=authSessions.get(deviceId),text=Buffer.isBuffer(raw)?raw.toString('utf8'):raw;
+    let reason=null;
+    if(!session||session.bootId!==p.bootId||session.connectionId!==p.connectionId||session.expiresAt<=Date.now()) reason='unauthenticated';
+    else if(typeof text!=='string'||!deviceAuth.verifyUplink(session.key,text).ok) reason='bad-mac';
+    if(!reason) {deviceRegistry.touch(deviceId);return true;}
+    logs.push(log(deviceId,'REJECTED',{reason}));
+    if(reason==='unauthenticated') {const reply=failReply(deviceId,p,'reauth-required',reauthSentAt);if(reply) mqtt.push(reply);}
+    return false;
+  }
   function wire(deviceId,leaf,payload,retain=false) {return {topic:`smartcheckout/${deviceId}/${leaf}`,payload:JSON.stringify(payload),retain,qos:1};}
   function projections(s,now) {
     return [wire(s.deviceId,'mode',{schema:1,deviceId:s.deviceId,mode:s.mode,modeEpoch:s.modeEpoch,revision:s.revision},true),wire(s.deviceId,'session',core.deviceSessionView(s.deviceId,s,now),true),wire(s.deviceId,'cart',core.deviceCartView(s.deviceId,s,now),true)];
@@ -173,7 +218,9 @@ function createRuntime(options={}) {
         }
       } else if(ready&&catalogReady) {
         const p=parsed.payload,check=core.validateEvent(msg.topic,p,allowed),s=states[deviceId];
-        if(!check.ok||msg.retain&&!(leaf==='status'&&p.online===false)) logs.push(log(deviceId,'REJECTED',{reason:check.reason||'retained'}));
+        if(leaf==='auth') handleAuth(deviceId,p,check,msg.retain===true,mqtt,logs);
+        else if(!check.ok||msg.retain&&!(leaf==='status'&&p.online===false)) logs.push(log(deviceId,'REJECTED',{reason:check.reason||'retained'}));
+        else if(!uplinkAuthorized(deviceId,leaf,p,msg.payload,mqtt,logs)) { /* rejected and logged */ }
         else {
           let t;
           if(leaf==='status') {

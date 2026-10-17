@@ -21,9 +21,14 @@
 #define DEVICE_ID ""
 #endif
 
+#ifndef DEVICE_AUTH_SECRET
+#define DEVICE_AUTH_SECRET ""
+#endif
+
 static_assert(sizeof(MQTT_HOST) > 1, "HIVEMQ_HOST must not be empty");
 static_assert(sizeof(MQTT_USER) > 1, "HIVEMQ_DEVICE_USER must not be empty");
 static_assert(sizeof(MQTT_PASS) > 1, "HIVEMQ_DEVICE_PASS must not be empty");
+static_assert(sizeof(DEVICE_AUTH_SECRET) == 65, "DEVICE_AUTH_SECRET must be 64 hex chars");
 
 namespace AppConfig {
 constexpr uint8_t RFID_SS_PIN = 5;
@@ -55,4 +60,9 @@ constexpr const char *MQTT_PASS_VALUE = MQTT_PASS;
 constexpr const char *DEVICE_ID_VALUE =
     DEVICE_ID[0] == '\0' ? "checkout01" : DEVICE_ID;
 constexpr const char *FW_VERSION = "bulk-v1";
+constexpr const char *DEVICE_AUTH_SECRET_VALUE = DEVICE_AUTH_SECRET;
+// A sent auth request with no verified answer is retried with a new nonce.
+constexpr uint32_t AUTH_TIMEOUT_MS = 5000;
+constexpr uint32_t AUTH_FAIL_RETRY_MS = 10000;
+constexpr uint32_t AUTH_REAUTH_RETRY_MS = 1000;
 }  // namespace AppConfig

@@ -5,8 +5,8 @@ import {EPCS,UNKNOWN} from '../helpers/bulk-fixtures.mjs';
 test('real MQTT: five EPCs aggregate, checkout commits once, replay cannot duplicate',async()=>{
  const d=await liveDevice();try{
  const cart=await d.basket();assert.equal(cart.totalQty,5);assert.equal(cart.total,1995000);assert.equal(cart.items.length,4);
- const done=d.client.waitFor(`${d.base}/checkout`,p=>p.status==='SUCCESS');const p=await d.confirm();const order=await done;assert.equal(order.total,1995000);
- await d.client.publish(`${d.base}/sensor`,p);assert.equal(await d.client.expectNone(`${d.base}/checkout`,()=>true,500),true);
+ const done=d.client.waitFor(`${d.base}/checkout`,p=>p.status==='SUCCESS');const confirmed=await d.confirm();const order=await done;assert.equal(order.total,1995000);
+ await d.client.publishRaw(`${d.base}/sensor`,confirmed.wire);assert.equal(await d.client.expectNone(`${d.base}/checkout`,()=>true,500),true);
  }finally{await d.end();}
 });
 test('real MQTT: unknown EPC blocks whole basket and forged request cannot checkout',async()=>{
