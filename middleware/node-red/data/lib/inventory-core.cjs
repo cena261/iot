@@ -131,7 +131,7 @@ function applyInventoryCycle(s,e,registry,catalog,nowIso) {
   next.cart.state=e.epcs.length?'READY_TO_PAY':'IDLE';next.session=e.epcs.length?{...session,epcs:[...e.epcs].sort(),readySeq:e.seq,readyUntil:Date.parse(nowIso)+120000}:null;
   accepted(next,e,nowIso);
   const total=Object.values(next.cart.items).reduce((a,i)=>a+i.qty*i.price,0);
-  return changed(s,next,e.epcs.length?'READY_TO_PAY':'EMPTY_BASKET',{display:feedback(e.epcs.length?'BASKET_READY':'EMPTY_BASKET',e.epcs.length?'BASKET READY':'EMPTY BASKET',e.epcs.length?`TOTAL ${total}`:'SELECT TAGS',e.epcs.length?'green':'off',e.epcs.length?'ok':'none')});
+  return changed(s,next,e.epcs.length?'READY_TO_PAY':'EMPTY_BASKET',{display:e.epcs.length?feedback('BASKET_READY',`TOTAL ${total}`,'PRESS CONFIRM'):feedback('EMPTY_BASKET','EMPTY BASKET','SELECT TAGS')});
 }
 function applyLegacyScanToState(s,e,products,nowIso,limits={}) {
   if(s.mode!=='LEGACY') return unchanged(s,'INACTIVE_SOURCE');

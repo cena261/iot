@@ -57,6 +57,9 @@ const char *captured[6] = {};
 size_t capturedCount = 0;
 char inventorySession[32] = {};
 char readySession[32] = {};
+// Screen kept while a basket waits for Confirm (BASKET_READY text from the middleware).
+char readyLine1[17] = {};
+char readyLine2[17] = {};
 bool cyclePending = false;
 uint32_t cycleDueAt = 0;
 uint64_t capturedEpoch = 0;
@@ -83,6 +86,11 @@ void printPaddedLine(const char *text, uint8_t row) {
 void showReady() {
   remoteDisplayActive = false;  // a local screen replaces any remote hold
   localScreenActive = false;
+  if (mqttLink.bulk() && readySession[0]) {
+    printPaddedLine(readyLine1, 0);
+    printPaddedLine(readyLine2, 1);
+    return;
+  }
   printPaddedLine("SMART CHECKOUT", 0);
   printPaddedLine(mqttLink.bulk() ? "PLACE BASKET" : "SCAN ITEM", 1);
 }
@@ -168,6 +176,8 @@ void handleMqttDisplay(const DisplayMessage &message) {
     lastDisplayRevision=message.revision;
     if (strcmp(message.type,"BASKET_READY") == 0) {
       strlcpy(readySession,inventorySession,sizeof(readySession));
+      strlcpy(readyLine1,message.line1,sizeof(readyLine1));
+      strlcpy(readyLine2,message.line2,sizeof(readyLine2));
       mqttLink.setSession(readySession);
     } else if (strcmp(message.type,"CHECKOUT_OK") == 0 ||
                strcmp(message.type,"INVENTORY_ERROR") == 0 ||
@@ -321,7 +331,9 @@ void publishIrChange(int value) {
 void publishConfirm() {
   if (!mqttLink.synchronized()) { rejectOffline("CONFIRM"); return; }
   if (mqttLink.bulk() && !readySession[0]) {
-    Serial.println("CONFIRM_REJECTED|reason=no-ready-session|"); return;
+    Serial.println("CONFIRM_REJECTED|reason=no-ready-session|");
+    showLocalMessage("PLACE BASKET", "FIRST", 2000);
+    return;
   }
   const uint32_t inputMs = millis();
   const uint32_t sequence = nextInputSequence();
