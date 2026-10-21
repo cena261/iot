@@ -10,15 +10,15 @@ Thiết kế này cho biết quầy Smart Checkout sẽ được lắp bằng li
 
 | Trong Wokwi | Trên quầy thật | Mã BOM |
 |---|---|---|
-| 6 nút `tag1..tag6` (chọn thẻ) | Kết quả kiểm kê của đầu đọc UHF R200 qua UART2 | R1, R2, R3, R4 |
-| Nút Place Basket / IR (GPIO33) | Cảm biến hồng ngoại E18-D80NK nhìn ngang qua khoang giỏ | S1 |
-| Nút Confirm (GPIO32) | Nút nhấn kim loại Φ16 mm trên mặt hộp | U10 |
+| DIP switch `basket`, nấc 1–6 (món trong giỏ) | Kết quả kiểm kê của đầu đọc UHF R200 qua UART2 | R1, R2, R3, R4 |
+| Nút Place Basket / IR (GPIO13) | Cảm biến hồng ngoại E18-D80NK nhìn ngang qua khoang giỏ | S1 |
+| Nút Confirm (GPIO17) | Nút nhấn kim loại Φ16 mm trên mặt hộp | U10 |
 | LCD1602 I²C 0x27 | LCD1602 + PCF8574 0x27, qua mạch chuyển mức | U1, U2 |
 | LED xanh/đỏ, điện trở 220 Ω | Như Wokwi | U3, U4, U5 |
-| Buzzer (PWM GPIO27) | Còi từ 42 Ω, lái bằng transistor S8050 | U6, U7, U8 |
+| Buzzer (PWM GPIO2) | Còi từ 42 Ω, lái bằng transistor S8050 | U6, U7, U8 |
 | MFRC522 (LEGACY) | **Không dùng** ở quầy thật | — |
 
-**6 nút chọn thẻ và MFRC522 chỉ tồn tại trong Wokwi.** Quầy thật không có chúng: R200 trả về danh sách EPC, firmware dựng gói `inventory` giống hệt gói mà các nút đang tạo.
+**DIP switch giỏ hàng và MFRC522 chỉ tồn tại trong Wokwi.** Quầy thật không có chúng: R200 trả về danh sách EPC, firmware dựng gói `inventory` giống hệt gói mà các nút đang tạo.
 
 ## Băng tần UHF tại Việt Nam
 
@@ -59,19 +59,19 @@ GPIO của ESP32 chạy mức **3,3 V và không chịu được 5 V**. Mọi đ
 | Chân linh kiện | GPIO ESP32 | Nguồn cấp | Mức logic | Ghi chú |
 |---|---|---|---|---|
 | R200 VCC / GND | — | 5 V / GND | — | 3,3 V thấp hơn mức tối thiểu 3,6 V của thiết kế M100, nên cấp 5 V. Hàn tụ P7 + P8 sát chân nguồn. R200 nằm trong hộp M11 cạnh anten; 4 dây 5 V/GND/TX/RX đi xuyên thành trước thùng lên hộp M2 |
-| R200 TXD | GPIO16 (RX2) | — | 3,3 V TTL | UART2, 115200 bps, 8N1. R200 giao tiếp mức 3,3 V nên **không cần level shifter** |
-| R200 RXD | GPIO17 (TX2) | — | 3,3 V TTL | Như trên |
-| LCD SDA (PCF8574) | GPIO21 qua U2 | 5 V | 5 V ↔ 3,3 V qua level shifter BSS138 | Bo PCF8574 có pull-up lên 5 V; nối thẳng sẽ đưa 5 V vào GPIO21 |
+| R200 TXD | GPIO33 (RX của UART2) | — | 3,3 V TTL | UART2 gán qua GPIO matrix, 115200 bps, 8N1. R200 giao tiếp mức 3,3 V nên **không cần level shifter** |
+| R200 RXD | GPIO32 (TX của UART2) | — | 3,3 V TTL | Như trên |
+| LCD SDA (PCF8574) | GPIO23 qua U2 | 5 V | 5 V ↔ 3,3 V qua level shifter BSS138 | Bo PCF8574 có pull-up lên 5 V; nối thẳng sẽ đưa 5 V vào GPIO23 |
 | LCD SCL (PCF8574) | GPIO22 qua U2 | 5 V | 5 V ↔ 3,3 V qua level shifter BSS138 | U2: chân LV nối 3,3 V của ESP32, chân HV nối 5 V |
 | E18-D80NK nâu / xanh | — | 5 V / GND | — | Thân cảm biến siết qua lỗ Φ18 ở thành trái thùng |
-| E18-D80NK đen (OUT) | GPIO33 | — | 3,3 V | Ngõ ra NPN cực thu hở: pull-up 10 kΩ (U9) lên **3,3 V** hoặc dùng pull-up nội của ESP32, **không bao giờ** pull-up lên 5 V. Một số bản có sẵn trở kéo lên 5 V bên trong: đo điện áp chân OUT khi hở mạch trước khi nối GPIO33. Mức thấp = có giỏ |
-| Nút Confirm (U10) | GPIO32 | — | 3,3 V | Một chân vào GPIO32, một chân xuống GND, dùng `INPUT_PULLUP` như Wokwi |
-| LED xanh (U3) | GPIO25 | — | 3,3 V | Nối tiếp 220 Ω (U5) xuống GND |
-| LED đỏ (U4) | GPIO26 | — | 3,3 V | Nối tiếp 220 Ω (U5) xuống GND |
-| Còi 42 Ω (U6) | GPIO27 → 220 Ω → gốc S8050 (U7) | 5 V | 3,3 V vào gốc transistor | Còi nối giữa 5 V và cực C; diode 1N4148 (U8) mắc ngược song song với còi |
+| E18-D80NK đen (OUT) | GPIO13 | — | 3,3 V | Ngõ ra NPN cực thu hở: pull-up 10 kΩ (U9) lên **3,3 V** hoặc dùng pull-up nội của ESP32, **không bao giờ** pull-up lên 5 V. Một số bản có sẵn trở kéo lên 5 V bên trong: đo điện áp chân OUT khi hở mạch trước khi nối GPIO13. Mức thấp = có giỏ |
+| Nút Confirm (U10) | GPIO17 | — | 3,3 V | Một chân vào GPIO17, một chân xuống GND, dùng `INPUT_PULLUP` như Wokwi |
+| LED xanh (U3) | GPIO16 | — | 3,3 V | Nối tiếp 220 Ω (U5) xuống GND |
+| LED đỏ (U4) | GPIO4 | — | 3,3 V | Nối tiếp 220 Ω (U5) xuống GND |
+| Còi 42 Ω (U6) | GPIO2 → 220 Ω → gốc S8050 (U7) | 5 V | 3,3 V vào gốc transistor | Còi nối giữa 5 V và cực C; diode 1N4148 (U8) mắc ngược song song với còi |
 | Jack DC (P2) → cầu chì (P4, P5) → công tắc (P3) | — | 5 V | — | Sau công tắc chia ra VIN của ESP32, R200, LCD, E18 và còi. **Không cắm USB vào ESP32 khi đang cấp VIN 5 V** (dòng ngược vào cổng USB máy tính) |
 
-Trong Wokwi, GPIO16 là chân RST của MFRC522 và GPIO17 là nút `tag6`. Trên quầy thật hai linh kiện này không tồn tại, nên GPIO16/GPIO17 được dành cho UART2 của R200.
+Quầy thật và Wokwi dùng **cùng số chân** cho LCD, LED, còi, nút Confirm và cảm biến IR. Chỉ khác ở phần đọc thẻ: trong Wokwi, GPIO32/33/25/26/27/14 nối DIP switch giả lập kết quả kiểm kê, và GPIO21/19/18/5 nối MFRC522 (LEGACY). Trên quầy thật không có hai linh kiện này; R200 dùng GPIO32/33 làm UART2, các chân còn lại để trống. GPIO2 là chân strapping: transistor S8050 kéo gốc xuống GND qua điện trở nên lúc khởi động chân này vẫn ở mức thấp, không ảnh hưởng chế độ nạp.
 
 ## Bảng ốc vít
 
@@ -108,7 +108,7 @@ Số lượng khớp với số điểm `data-screw` trong [`enclosure.svg`](enc
 
 | Mã | Linh kiện | Model | Thông số chính | Chuẩn / giao tiếp | Nhà cung cấp | SL | Đơn giá (đ) | Thành tiền (đ) | Ghi chú |
 |---|---|---|---|---|---|---:|---:|---:|---|
-| S1 | Cảm biến hồng ngoại phát hiện giỏ | E18-D80NK | 5 VDC, khoảng cách chỉnh 3–80 cm, đáp ứng ~2 ms | Ngõ ra NPN cực thu hở (3 dây) | [IC Đây Rồi](https://icdayroi.com/cam-bien-vat-can-hong-ngoai-e18-d80nk) | 1 | 42.000 | 42.000 | Khoan lỗ Φ18 ở thành trái thùng M1, siết 2 đai ốc M18 đi kèm. Kéo lên 3,3 V; đo điện áp chân OUT khi hở mạch trước khi nối GPIO33 vì một số bản có trở kéo lên 5 V bên trong |
+| S1 | Cảm biến hồng ngoại phát hiện giỏ | E18-D80NK | 5 VDC, khoảng cách chỉnh 3–80 cm, đáp ứng ~2 ms | Ngõ ra NPN cực thu hở (3 dây) | [IC Đây Rồi](https://icdayroi.com/cam-bien-vat-can-hong-ngoai-e18-d80nk) | 1 | 42.000 | 42.000 | Khoan lỗ Φ18 ở thành trái thùng M1, siết 2 đai ốc M18 đi kèm. Kéo lên 3,3 V; đo điện áp chân OUT khi hở mạch trước khi nối GPIO13 vì một số bản có trở kéo lên 5 V bên trong |
 
 ### Giao diện tại quầy (`ui`)
 
@@ -119,7 +119,7 @@ Số lượng khớp với số điểm `data-screw` trong [`enclosure.svg`](enc
 | U3 | LED xanh lá 5 mm | LED màu xanh lá 5 mm (gói 10 con) | Vf ~2,0 V, 20 mA tối đa | THT 5 mm | [IC Đây Rồi](https://icdayroi.com/led-mau-xanh-la-5mm) | 1 | 3.000 | 3.000 | Giá theo gói 10 con, dùng 1 con |
 | U4 | LED đỏ 5 mm | LED màu đỏ 5 mm (gói 10 con) | Vf ~2,0 V, 20 mA tối đa | THT 5 mm | [IC Đây Rồi](https://icdayroi.com/led-mau-do-5mm) | 1 | 3.000 | 3.000 | Giá theo gói 10 con, dùng 1 con |
 | U5 | Điện trở 220 Ω | Điện trở 220R 1/4W 1% (gói 100 con) | 220 Ω, 0,25 W, sai số 1% | THT | [IC Đây Rồi](https://icdayroi.com/dien-tro-220-ohm-1-4w-1-goi-50-con) | 1 | 7.000 | 7.000 | Dùng 3 con: 2 hạn dòng LED, 1 nối gốc transistor còi |
-| U6 | Còi báo thụ động | Buzzer 12085 42R | Còi từ 42 Ω, 3–12 V, 12×8,5 mm | Điều khiển PWM qua transistor | [IC Đây Rồi](https://icdayroi.com/buzzer-12085-42r) | 1 | 3.000 | 3.000 | Firmware phát PWM trên GPIO27 như bản Wokwi |
+| U6 | Còi báo thụ động | Buzzer 12085 42R | Còi từ 42 Ω, 3–12 V, 12×8,5 mm | Điều khiển PWM qua transistor | [IC Đây Rồi](https://icdayroi.com/buzzer-12085-42r) | 1 | 3.000 | 3.000 | Firmware phát PWM trên GPIO2 như bản Wokwi |
 | U7 | Transistor lái còi | S8050D NPN TO-92 (gói 10 con) | NPN 1,5 A, 25 V | THT TO-92 | [IC Đây Rồi](https://icdayroi.com/s8050d) | 1 | 3.000 | 3.000 | Còi 42 Ω ở 5 V kéo ~119 mA, quá dòng GPIO nên cần transistor |
 | U8 | Diode chống ngược còi | 1N4148 DO-35 (gói 10 con) | 100 V, 450 mA | THT DO-35 | [IC Đây Rồi](https://icdayroi.com/1n4148-dip) | 1 | 1.500 | 1.500 | Mắc song song ngược với cuộn còi |
 | U9 | Điện trở kéo lên 10 kΩ | Điện trở 10K 1/2W 5% (gói 20 con) | 10 kΩ, 0,5 W | THT | [IC Đây Rồi](https://icdayroi.com/dien-tro-10k-1-2w-5-goi-10-con) | 1 | 5.000 | 5.000 | Kéo ngõ ra E18-D80NK lên 3,3 V |

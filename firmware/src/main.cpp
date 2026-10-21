@@ -366,17 +366,24 @@ void readRfid() {
   rfid.PCD_StopCrypto1();
 }
 
-void readSelectors() {
-  static bool raw[6] = {HIGH,HIGH,HIGH,HIGH,HIGH,HIGH};
-  static bool stable[6] = {HIGH,HIGH,HIGH,HIGH,HIGH,HIGH};
-  static uint32_t changed[6] = {};
+bool selectorRaw[6] = {};
+uint32_t selectorChangedAt[6] = {};
+
+// The basket starts as whatever the switches already show at power-on.
+void initSelectors() {
   for (size_t i=0;i<6;++i) {
-    bool current=digitalRead(AppConfig::TAG_SELECTOR_PINS[i]);
-    if(current!=raw[i]) {raw[i]=current;changed[i]=millis();}
-    if(raw[i]==stable[i] || millis()-changed[i]<BUTTON_DEBOUNCE_MS) continue;
-    bool wasPressed=stable[i]==LOW;stable[i]=raw[i];
-    if(!wasPressed || stable[i]!=HIGH) continue;
-    selected[i]=!selected[i];size_t count=0;
+    selectorRaw[i]=digitalRead(AppConfig::TAG_SELECTOR_PINS[i])==LOW;
+    selected[i]=selectorRaw[i];
+  }
+}
+
+// A switch in the ON position (pin pulled to GND) means the item is in the basket.
+void readSelectors() {
+  for (size_t i=0;i<6;++i) {
+    bool current=digitalRead(AppConfig::TAG_SELECTOR_PINS[i])==LOW;
+    if(current!=selectorRaw[i]) {selectorRaw[i]=current;selectorChangedAt[i]=millis();}
+    if(selectorRaw[i]==selected[i] || millis()-selectorChangedAt[i]<BUTTON_DEBOUNCE_MS) continue;
+    selected[i]=selectorRaw[i];size_t count=0;
     for(bool member:selected) if(member) ++count;
     Serial.printf("SELECTOR|tag=%u|selected=%u|count=%u|\r\n",unsigned(i+1),unsigned(selected[i]),unsigned(count));
     char line1[17],line2[17];
@@ -418,14 +425,14 @@ void updateInventorySession() {
 
 void setup() {
   Serial.begin(115200);
-  SPI.begin();
-  Wire.begin();
+  SPI.begin(AppConfig::RFID_SCK_PIN, AppConfig::RFID_MISO_PIN, AppConfig::RFID_MOSI_PIN, RFID_SS_PIN);
+  Wire.begin(AppConfig::LCD_SDA_PIN, AppConfig::LCD_SCL_PIN);
   pinMode(GREEN_LED_PIN, OUTPUT);
   pinMode(RED_LED_PIN, OUTPUT);
   pinMode(CONFIRM_BUTTON_PIN, INPUT_PULLUP);
   pinMode(IR_SENSOR_PIN, INPUT_PULLUP);
-  // GPIO34-39 are input-only without internal pull-ups; they rely on the external one.
-  for(uint8_t pin:AppConfig::TAG_SELECTOR_PINS) pinMode(pin,pin>=34?INPUT:INPUT_PULLUP);
+  for(uint8_t pin:AppConfig::TAG_SELECTOR_PINS) pinMode(pin,INPUT_PULLUP);
+  initSelectors();
   digitalWrite(GREEN_LED_PIN, LOW);
   digitalWrite(RED_LED_PIN, LOW);
   ledcSetup(BUZZER_CHANNEL, 1000, 8);

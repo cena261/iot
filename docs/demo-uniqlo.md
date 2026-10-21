@@ -14,22 +14,22 @@
 
 ## Bảng thẻ trong Wokwi
 
-Mỗi nút `tag1..tag6` tượng trưng cho một món có dán thẻ UHF. Bấm một lần là **cho món vào khay**, bấm lần nữa là **lấy món ra**.
+Giỏ hàng là **DIP switch 8 nấc** bên trái ESP32. Mỗi nấc 1–6 là một món có dán thẻ UHF. Gạt nấc sang **ON** là **món nằm trong giỏ**, gạt về OFF là **lấy món ra**; nhìn công tắc là biết giỏ đang có gì. Nấc 7–8 bỏ trống.
 
-| Nút | Món | Giá |
+| Nấc / nút | Món | Giá |
 |---|---|---:|
-| 1 AIRism A | Áo thun AIRism (chiếc 1) | 249.000 đ |
-| 2 AIRism B | Áo thun AIRism (chiếc 2) | 249.000 đ |
-| 3 Linen | Áo sơ mi Linen | 599.000 đ |
-| 4 Chino | Quần Chino | 799.000 đ |
-| 5 Cotton socks | Tất Cotton | 99.000 đ |
-| 6 Unknown tag | Thẻ **không có trong hệ thống** | — |
+| Nấc 1 | Áo thun AIRism (chiếc 1) | 249.000 đ |
+| Nấc 2 | Áo thun AIRism (chiếc 2) | 249.000 đ |
+| Nấc 3 | Áo sơ mi Linen | 599.000 đ |
+| Nấc 4 | Quần Chino | 799.000 đ |
+| Nấc 5 | Tất Cotton | 99.000 đ |
+| Nấc 6 | Thẻ **không có trong hệ thống** | — |
 | **Place Basket / IR** | Cảm biến IR báo "khách đã đặt giỏ" → bắt đầu đọc | |
 | **Confirm** | Nút xác nhận thanh toán trên quầy | |
 
 Tổng của 5 món đầu: 2 × 249.000 + 599.000 + 799.000 + 99.000 = **1.995.000 đ** (4 dòng, 5 chiếc).
 
-**Phần cứng thật:** các nút `tag1..tag6` thay cho đầu đọc UHF R200 và anten đặt dưới khoang giỏ. Danh mục linh kiện, giá, băng tần hợp lệ tại Việt Nam và bản vẽ vỏ: [hardware/bom.md](hardware/bom.md).
+**Phần cứng thật:** DIP switch thay cho đầu đọc UHF R200 và anten đặt dưới khoang giỏ. Danh mục linh kiện, giá, băng tần hợp lệ tại Việt Nam và bản vẽ vỏ: [hardware/bom.md](hardware/bom.md).
 
 ## Chuẩn bị trước giờ báo cáo
 
@@ -52,13 +52,13 @@ Tổng của 5 món đầu: 2 × 249.000 + 599.000 + 799.000 + 99.000 = **1.995.
 | # | Bạn làm | Người xem thấy | Câu nói |
 |---|---|---|---|
 | 1 | Bấm ▶ chạy mô phỏng, chờ khoảng 10 giây | Serial in `TX|auth|` rồi `AUTH_OK|` (thiết bị đã xác thực bằng chữ ký). LCD `SMART CHECKOUT / PLACE BASKET`. Tab khách hết trạng thái mất kết nối | "Quầy đã kết nối với server và sẵn sàng. Khách không cần quét từng món nữa, chỉ cần đặt giỏ vào." |
-| 2 | Bấm lần lượt **tag1 → tag5** | Mỗi lần bấm LCD hiện `TAG n ON / SELECTED n`, tới `SELECTED 5` | "Đây là bước khách bỏ 5 món vào giỏ: 2 áo AIRism, 1 sơ mi Linen, 1 quần Chino, 1 đôi tất." |
+| 2 | Gạt lần lượt **nấc 1 → 5** sang ON | Mỗi lần gạt LCD hiện `TAG n ON / SELECTED n`, tới `SELECTED 5` | "Đây là bước khách bỏ 5 món vào giỏ: 2 áo AIRism, 1 sơ mi Linen, 1 quần Chino, 1 đôi tất." |
 | 3 | Bấm **Place Basket / IR** một lần | LCD `READING BASKET / PLEASE WAIT`, khoảng 1–2 giây sau là `BASKET READY / TOTAL 1995000`, LED xanh. Tab khách: **4 dòng, 5 chiếc, 1.995.000 đ**, nút **Xác nhận thanh toán** bật | "Cảm biến IR thấy giỏ, đầu đọc quét **hai vòng** cách nhau 300 ms để chắc chắn không sót thẻ. Node-RED tra từng mã thẻ ra sản phẩm và giá. Hai chiếc AIRism có 2 mã thẻ khác nhau nên được gộp thành 1 dòng số lượng 2. Mỗi chiếc áo có mã riêng, nên cùng một chiếc không bị tính hai lần." |
 | 4 | Bấm nút **Confirm** trên mạch (hoặc **Xác nhận thanh toán** trên tab khách) | LCD `CHECKOUT OK`, LED xanh, còi kêu. Tab khách: **Thanh toán mô phỏng thành công**, có mã đơn. Sau khoảng 5 giây quay về màn chờ | "Thanh toán xong, hệ thống tạo hóa đơn và mã đơn. Mỗi lần xác nhận dùng một mã dùng một lần, nên bấm đúp cũng không bị trừ tiền hai lần." |
 | 4b | Mở web app <http://127.0.0.1:3018> (đã đăng nhập sẵn), trang **Tổng quan** và **Đơn hàng** | Đơn vừa thanh toán xuất hiện với tổng 1.995.000 đ; doanh thu hôm nay tăng | "Mỗi đơn, mỗi lần đọc thẻ và tín hiệu sống của thiết bị đều được lưu vào Neon PostgreSQL + TimescaleDB. Đây là phần phân tích dữ liệu: doanh thu theo giờ, sản phẩm bán chạy, thời gian thanh toán." |
-| 5a | Giữ nguyên tag1–5, bấm thêm **tag6**, rồi bấm **Place Basket / IR** | LCD `CHECK BASKET / REMOVE / RESCAN`, LED đỏ, còi báo lỗi. Tab khách: nút thanh toán **bị khóa** | "Tình huống bất thường: trong giỏ có một món không có trong hệ thống, có thể là hàng chưa dán đúng thẻ hoặc hàng nơi khác. Hệ thống **từ chối cả giỏ**, không cho thanh toán một phần, để tránh khách mang ra một món chưa tính tiền." |
-| 5b | Bấm lại **tag6** để lấy món lạ ra, bấm **Làm lại** trên tab khách, rồi bấm **Place Basket / IR** | Lại về `BASKET READY / TOTAL 1995000`, nút thanh toán bật | "Nhân viên lấy món lạ ra, khách đặt lại giỏ, hệ thống đọc lại từ đầu và cho thanh toán bình thường." |
-| 6 | Chuyển sang **tab nhân viên** | Trạng thái kết nối, trạng thái phiên (epoch/revision/session), mục **Cảnh báo & EPC chưa xác định** có mã thẻ tag6, lịch sử đơn và doanh thu | "Đây là màn hình cho nhân viên. Mã thẻ lạ vừa rồi được ghi lại ở đây để kiểm tra. Bên dưới là lịch sử đơn và doanh thu." |
+| 5a | Giữ nguyên nấc 1–5, gạt thêm **nấc 6** sang ON, rồi bấm **Place Basket / IR** | LCD `CHECK BASKET / REMOVE / RESCAN`, LED đỏ, còi báo lỗi. Tab khách: nút thanh toán **bị khóa** | "Tình huống bất thường: trong giỏ có một món không có trong hệ thống, có thể là hàng chưa dán đúng thẻ hoặc hàng nơi khác. Hệ thống **từ chối cả giỏ**, không cho thanh toán một phần, để tránh khách mang ra một món chưa tính tiền." |
+| 5b | Gạt **nấc 6** về OFF để lấy món lạ ra, bấm **Làm lại** trên tab khách, rồi bấm **Place Basket / IR** | Lại về `BASKET READY / TOTAL 1995000`, nút thanh toán bật | "Nhân viên lấy món lạ ra, khách đặt lại giỏ, hệ thống đọc lại từ đầu và cho thanh toán bình thường." |
+| 6 | Chuyển sang **tab nhân viên** | Trạng thái kết nối, trạng thái phiên (epoch/revision/session), mục **Cảnh báo & EPC chưa xác định** có mã thẻ của nấc 6, lịch sử đơn và doanh thu | "Đây là màn hình cho nhân viên. Mã thẻ lạ vừa rồi được ghi lại ở đây để kiểm tra. Bên dưới là lịch sử đơn và doanh thu." |
 | 7 | Bấm **Ping máy đọc** | Serial Monitor hiện `RX\|command\|cmd=ping\|`, giỏ đang chờ trên quầy không mất | "Nhân viên kiểm tra máy đọc còn hoạt động không, mà không làm mất giỏ của khách." |
 | 8 | Bấm ⏹ **dừng mô phỏng**, chờ khoảng 20 giây | Tab nhân viên: thiết bị **offline**, cảnh báo `DEVICE_OFFLINE`, giỏ chuyển `ABORTED` | "Nếu quầy mất kết nối, broker tự báo offline nhờ Last Will. Giỏ đang dở bị **hủy** chứ không giữ lại, vì server không thể chắc chắn trong khay còn đúng những món đó." |
 | 9 | Bấm ▶ chạy lại | Thiết bị online lại, giỏ rỗng, LCD `PLACE BASKET` | "Kết nối lại thì khách phải đặt lại giỏ, hệ thống quét lại từ đầu. Đây là lựa chọn an toàn: thà quét lại còn hơn tính sai tiền." |
@@ -66,7 +66,7 @@ Tổng của 5 món đầu: 2 × 249.000 + 599.000 + 799.000 + 99.000 = **1.995.
 **Lưu ý khi thao tác:**
 - Bước 3 → 4: sau khi giỏ `BASKET READY`, phải xác nhận trong **2 phút**, nếu không phiên hết hạn (`SESSION EXPIRED`) và phải đặt lại giỏ.
 - Sau bước 5b, giỏ để nguyên ở trạng thái sẵn sàng **không thanh toán**, để bước 8 cho thấy giỏ dở bị hủy. Làm bước 5b → 8 trong vòng 2 phút.
-- Bấm nút tag dứt khoát, mỗi lần một nút, chờ LCD đổi rồi mới bấm nút tiếp theo.
+- Gạt từng nấc một, chờ LCD đổi rồi mới gạt nấc tiếp theo. Bấm vào DIP switch rồi nhấn phím `1`–`8` trên bàn phím cũng gạt được nấc tương ứng.
 - Nếu bấm Confirm khi chưa có giỏ sẵn sàng, Serial hiện `CONFIRM_REJECTED|reason=no-ready-session|`. Đây là hành vi đúng, không phải lỗi.
 - **Không bấm "Chuyển LEGACY" hay "Hard reset" trong lúc demo** trừ khi muốn trình bày riêng. Đổi chế độ sẽ làm rỗng giỏ.
 
@@ -85,7 +85,7 @@ Khi kết thúc demo, nói thêm: *"Phần này có 127 test tự động chạy
 ## Rủi ro và cách xử lý
 
 **Phải tập trước trên VS Code Wokwi.** Ngày 17/10/2026 nhóm chạy thử tự động bằng Wokwi CLI nhưng **chưa đi trọn luồng**:
-- Đã chạy đúng: kết nối, đồng bộ chế độ BULK, chọn tag1–tag4, ping, offline/online, chặn Confirm khi chưa có giỏ.
+- Đã chạy đúng: kết nối, đồng bộ chế độ BULK, chọn 4 món đầu, ping, offline/online, chặn Confirm khi chưa có giỏ.
 - Chưa chạy được: Place Basket → `BASKET READY` → thanh toán.
 - Nguyên nhân: Wokwi CLI chạy trên cloud **chậm hơn thời gian thật khoảng 6 lần** (11 giây mô phỏng mất hơn 1 phút). Vì vậy kết nối MQTT bị broker cắt (`MQTT_DOWN|rc=-3`). Trong lúc ESP32 kết nối lại, các lần bấm tag5 và Place Basket bị bỏ qua, và theo thiết kế giỏ bị hủy.
 - Lần chạy thử trên CLI tốn khoảng **3 phút** Wokwi CI. Hạn mức `WOKWI_MINUTES_LEFT` chưa trừ phần này.

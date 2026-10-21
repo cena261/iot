@@ -61,7 +61,7 @@ flowchart LR
 
 | Khối trên slide | Thành phần N18 | File / topic / bảng |
 |---|---|---|
-| Sensors | 6 nút chọn thẻ (đầu ra UHF R200 mô phỏng), nút Place Basket / IR, nút Confirm | `firmware/diagram.json`, `firmware/src/main.cpp`; phần cứng thật: [`hardware/bom.md`](hardware/bom.md) |
+| Sensors | DIP switch 6 nấc = các món trong giỏ (đầu ra UHF R200 mô phỏng), nút Place Basket / IR, nút Confirm | `firmware/diagram.json`, `firmware/src/main.cpp`; phần cứng thật: [`hardware/bom.md`](hardware/bom.md) |
 | Actuators | LCD1602 I²C, LED xanh/đỏ, còi | `firmware/src/main.cpp` (`showLocalMessage`, `setFeedback`) |
 | Device | ESP32 + firmware có máy trạng thái xác thực và ký HMAC | `firmware/src/mqtt_link.cpp`, `firmware/src/device_auth.cpp` |
 | authentication topics | Yêu cầu và kết quả xác thực (bước 1a–1d) | `smartcheckout/{id}/auth`, `smartcheckout/{id}/auth_result` |

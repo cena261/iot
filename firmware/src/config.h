@@ -31,18 +31,27 @@ static_assert(sizeof(MQTT_PASS) > 1, "HIVEMQ_DEVICE_PASS must not be empty");
 static_assert(sizeof(DEVICE_AUTH_SECRET) == 65, "DEVICE_AUTH_SECRET must be 64 hex chars");
 
 namespace AppConfig {
-constexpr uint8_t RFID_SS_PIN = 5;
-constexpr uint8_t RFID_RST_PIN = 16;
-constexpr uint8_t GREEN_LED_PIN = 25;
-constexpr uint8_t RED_LED_PIN = 26;
-constexpr uint8_t BUZZER_PIN = 27;
+// Pins follow the board edge order so every Wokwi wire runs straight: the
+// MFRC522 pin column lines up with GPIO21/19/18/5 and the basket DIP switch
+// with GPIO32/33/25/26/27/14. SPI and I2C are routed through the GPIO matrix.
+constexpr uint8_t RFID_SS_PIN = 21;
+constexpr uint8_t RFID_SCK_PIN = 19;
+constexpr uint8_t RFID_MOSI_PIN = 18;
+constexpr uint8_t RFID_MISO_PIN = 5;
+// RST is tied to 3.3 V; the MFRC522 library then resets the chip in software.
+constexpr uint8_t RFID_RST_PIN = UINT8_MAX;
+constexpr uint8_t LCD_SDA_PIN = 23;
+constexpr uint8_t LCD_SCL_PIN = 22;
+constexpr uint8_t GREEN_LED_PIN = 16;
+constexpr uint8_t RED_LED_PIN = 4;
+constexpr uint8_t BUZZER_PIN = 2;
 constexpr uint8_t BUZZER_CHANNEL = 0;
-constexpr uint8_t CONFIRM_BUTTON_PIN = 32;
-constexpr uint8_t IR_SENSOR_PIN = 33;
+constexpr uint8_t CONFIRM_BUTTON_PIN = 17;
+constexpr uint8_t IR_SENSOR_PIN = 13;
 
-// tag5 uses input-only GPIO35 with an external 10 kOhm pull-up: in Wokwi, GPIO15
-// (strapping/JTAG MTDO) stays driven low after setup, even with a pull-up.
-constexpr uint8_t TAG_SELECTOR_PINS[] = {2, 4, 13, 14, 35, 17};
+// Basket DIP switch: switch n ON (pin pulled to GND) = item n is in the basket.
+// GPIO15 is avoided: in Wokwi it stays driven low after setup, even with a pull-up.
+constexpr uint8_t TAG_SELECTOR_PINS[] = {32, 33, 25, 26, 27, 14};
 constexpr uint32_t INVENTORY_CYCLE_GAP_MS = 300;
 
 constexpr uint16_t MQTT_PORT = 8883;

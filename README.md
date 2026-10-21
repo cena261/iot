@@ -5,7 +5,7 @@
 Chọn nhiều sản phẩm trong Wokwi, nhấn **Place Basket / IR** một lần, kiểm tra giỏ và xác nhận thanh toán mô phỏng. Mỗi EPC là một chiếc áo/quần/tất riêng; hai EPC cùng SKU được gom thành số lượng 2. Giá sản phẩm do Node-RED quyết định.
 
 ```text
-6 nút chọn EPC → ESP32 / Wokwi → HiveMQ MQTT TLS → Node-RED
+DIP switch giỏ hàng (6 EPC) → ESP32 / Wokwi → HiveMQ MQTT TLS → Node-RED
                                                   ↓
 LCD / LED / buzzer ← MQTT display ← Customer / Operations Dashboard
 ```
@@ -29,10 +29,10 @@ Chạy test bằng `npm ci`, `npx playwright install chromium`, `docker build -t
 ## Thao tác
 
 1. Chờ máy đọc đồng bộ chế độ BULK.
-2. Nhấn/thả `tag1` đến `tag5` để chọn năm chiếc; LCD báo thẻ vừa đổi và số lượng đang chọn. `tag1`/`tag2` cùng SKU AIRism.
+2. Gạt nấc 1 đến 5 của DIP switch (giỏ hàng) sang ON để bỏ năm chiếc vào giỏ; LCD báo nấc vừa đổi và số món trong giỏ. Nấc 1 và 2 cùng SKU AIRism.
 3. Nhấn **Place Basket / IR**. ESP32 chụp tập thẻ một lần, gửi cycle 1 rồi cycle 2 sau ít nhất 300 ms. Giỏ có 5 chiếc / 4 dòng / **1.995.000 đ**.
 4. Xác nhận trên Dashboard hoặc nút Confirm. Một đơn thành công làm rỗng phiên, hiển thị hóa đơn mô phỏng và gửi LCD/LED/buzzer; Telegram tùy cấu hình.
-5. Thêm `tag6` để minh họa EPC lạ: toàn bộ giỏ không được thanh toán. Bỏ thẻ lạ, chọn Làm lại, Place Basket lần nữa.
+5. Gạt thêm nấc 6 để minh họa EPC lạ: toàn bộ giỏ không được thanh toán. Bỏ thẻ lạ, chọn Làm lại, Place Basket lần nữa.
 
 Các nút chọn giữ trạng thái đến khi nhấn lại hoặc reset ESP32; sau một đơn, lấy hàng được mô phỏng bằng cách bỏ chọn các thẻ. Mất mạng/reconnect yêu cầu đặt lại khay. Đổi BULK/LEGACY hoặc hard reset trên Operations làm tăng epoch và yêu cầu xác nhận chế độ mới.
 

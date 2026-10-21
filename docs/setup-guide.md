@@ -4,7 +4,7 @@
 2. Compile: `bash -lc '. scripts/load-env.sh && .venv/bin/pio run -d firmware -e esp32dev'`.
 3. Chỉ một Node-RED: `./scripts/middleware.sh up`. Dùng Basic Auth tại `/dashboard/checkout` và `/dashboard/operations`.
 4. Người dùng tự mở Wokwi với `firmware/diagram.json`/`firmware/wokwi.toml`; phiên triển khai này dừng trước Wokwi CLI.
-5. Chờ BULK sync, chọn tag1..tag5, Place Basket, kiểm tra tổng kỳ vọng 1.995.000đ rồi Confirm. Tag6 deliberately unknown. Sau order bỏ chọn để mô phỏng lấy hàng.
+5. Chờ BULK sync, gạt DIP nấc 1–5 sang ON, Place Basket, kiểm tra tổng kỳ vọng 1.995.000đ rồi Confirm. Nấc 6 là thẻ lạ cố ý. Sau khi thanh toán, gạt các nấc về OFF để mô phỏng lấy hàng ra.
 6. Operations đổi LEGACY hoặc hard reset: giỏ bị xóa, epoch tăng và cần live acknowledgement mới. Reconnect yêu cầu Place Basket mới.
 7. Không chạy runner lịch sử phía dưới để thao tác bulk. Không có adapter test mới, browser-test dependency hoặc script `.sh` mới.
 
