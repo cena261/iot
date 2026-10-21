@@ -116,7 +116,7 @@ void MqttLink::loop() {
       modeKnown_ = false;
       modeReceived_ = false;
       if (linkHandler_) linkHandler_();
-    Serial.printf("MQTT_DOWN|rc=%d|\n", client_.state());
+    Serial.printf("MQTT_DOWN|rc=%d|\r\n", client_.state());
     nextAttemptAt_ = millis();
   }
 
@@ -136,7 +136,7 @@ void MqttLink::serviceWifiAndTime() {
       modeReceived_ = false;
       if (linkHandler_) linkHandler_();
         client_.disconnect();
-        Serial.printf("MQTT_DOWN|rc=%d|\n", MQTT_CONNECTION_LOST);
+        Serial.printf("MQTT_DOWN|rc=%d|\r\n", MQTT_CONNECTION_LOST);
       }
       lastWifiRetryAt_ = millis();
     } else if (millis() - lastWifiRetryAt_ >= AppConfig::WIFI_RETRY_MS) {
@@ -148,7 +148,7 @@ void MqttLink::serviceWifiAndTime() {
 
   if (!wifiReady_) {
     wifiReady_ = true;
-    Serial.printf("WIFI_OK|ip=%s|\n", WiFi.localIP().toString().c_str());
+    Serial.printf("WIFI_OK|ip=%s|\r\n", WiFi.localIP().toString().c_str());
     configTime(7 * 3600, 0, "pool.ntp.org");
   }
 
@@ -188,7 +188,7 @@ void MqttLink::attemptConnect() {
       clientId, AppConfig::MQTT_USER_VALUE, AppConfig::MQTT_PASS_VALUE,
       statusTopic, 1, true, offlinePayload, true);
   if (!connected) {
-    Serial.printf("MQTT_DOWN|rc=%d|\n", client_.state());
+    Serial.printf("MQTT_DOWN|rc=%d|\r\n", client_.state());
     scheduleRetry();
     return;
   }
@@ -202,7 +202,7 @@ void MqttLink::attemptConnect() {
   linkUp_ = true;
   connectedAt_ = millis();
   retryDelayMs_ = 1000;
-  Serial.printf("MQTT_OK|reconnects=%lu|\n",
+  Serial.printf("MQTT_OK|reconnects=%lu|\r\n",
                 static_cast<unsigned long>(reconnects_));
   // Nothing but `auth` is sent until a verified PASS arrives.
   startAuth();
@@ -283,7 +283,7 @@ void MqttLink::receiveAuthResult(JsonDocument &document) {
   authState_ = AuthState::Failed;
   modeKnown_ = false;
   authRetryAt_ = millis() + AppConfig::AUTH_FAIL_RETRY_MS;
-  Serial.printf("AUTH_FAIL|reason=%s|\n", reason);
+  Serial.printf("AUTH_FAIL|reason=%s|\r\n", reason);
   if (authFailHandler_) authFailHandler_(reason);
 }
 
@@ -365,7 +365,7 @@ void MqttLink::publishStatus() {
   if (publishJson("status", payload, true)) {
     lastStatusAt_ = millis();
     modeKnown_ = modeReceived_;
-    Serial.printf("MODE_SYNC|boot=%s|conn=%s|mode=%s|epoch=%llu|ms=%lu|\n", bootId_,connectionId_,mode_,modeEpoch_,static_cast<unsigned long>(millis()));
+    Serial.printf("MODE_SYNC|boot=%s|conn=%s|mode=%s|epoch=%llu|ms=%lu|\r\n", bootId_,connectionId_,mode_,modeEpoch_,static_cast<unsigned long>(millis()));
     Serial.println("TX|status|online=1|");
   }
 }
@@ -505,7 +505,7 @@ bool MqttLink::publishJson(const char *leaf, const char *payload,
   // Static: the loop task is single-threaded, and this keeps 1 KB off its stack.
   static char wire[AppConfig::MQTT_BUFFER_SIZE];
   if (!DeviceAuth::signBody(sessionKey_, payload, wire, sizeof(wire))) {
-    Serial.printf("TX_TOO_LARGE|leaf=%s|\n", leaf);
+    Serial.printf("TX_TOO_LARGE|leaf=%s|\r\n", leaf);
     return false;
   }
   return client_.publish(topic, wire, retained);
@@ -514,7 +514,7 @@ bool MqttLink::publishJson(const char *leaf, const char *payload,
 void MqttLink::printInvalid(const char *topic) const {
   const char *leaf = strrchr(topic, '/');
   leaf = leaf == nullptr ? topic : leaf + 1;
-  Serial.printf("RX_INVALID|topic=%s|\n", leaf);
+  Serial.printf("RX_INVALID|topic=%s|\r\n", leaf);
 }
 
 bool MqttLink::publishInventory(const char *session, uint8_t cycle,
