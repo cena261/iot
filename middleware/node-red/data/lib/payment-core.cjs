@@ -8,6 +8,17 @@ const copy = value => JSON.parse(JSON.stringify(value));
 const OUTCOMES = ['success', 'failure', 'timeout'];
 const CUSTOMER_ACTIONS = ['payment_open','payment_qr','payment_card','payment_start','payment_cancel','payment_retry','payment_finish'];
 const OPERATOR_ACTIONS = ['sim_success','sim_failure','sim_timeout'];
+const qrCache = new Map();
+
+function demoQr(text) {
+  if(qrCache.has(text)) return qrCache.get(text);
+  const matrix=require('qrcode').create(text,{errorCorrectionLevel:'M'}).modules;
+  const cells=[];
+  for(let y=0;y<matrix.size;y++) for(let x=0;x<matrix.size;x++) if(matrix.get(y,x)) cells.push('M'+(x+4)+' '+(y+4)+'h1v1h-1z');
+  const value={qrSize:matrix.size+8,qrPath:cells.join('')};
+  if(qrCache.size>=16) qrCache.delete(qrCache.keys().next().value);
+  qrCache.set(text,value);return value;
+}
 
 function snapshot(state) {
   const view = checkout.cartView(state.deviceId, state.cart, state.updatedAt);
@@ -90,7 +101,8 @@ function advancePayment(state, nowIso) {
 function paymentView(state) {
   const p=state.payment;
   if (!p) return null;
-  return {phase:p.phase,method:p.method||null,qrText:p.method==='qr'&&p.attemptId?'N18-DEMO:'+p.attemptId:null,
+  const qrText=p.method==='qr'&&p.attemptId?'N18-DEMO:'+p.attemptId:null;
+  return {phase:p.phase,method:p.method||null,qrText,...(qrText?demoQr(qrText):{}),
     total:p.snapshot?.total||0,totalQty:p.snapshot?.totalQty||0,startedAt:p.startedAt||null,expiresAt:p.expiresAt||null};
 }
 function invalidatePayment(state) {
