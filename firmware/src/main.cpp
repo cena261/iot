@@ -12,6 +12,7 @@
 
 #include "config.h"
 #include "mqtt_link.h"
+#include "checkout_guidance.h"
 
 namespace {
 constexpr uint8_t RFID_SS_PIN = AppConfig::RFID_SS_PIN;
@@ -56,16 +57,13 @@ bool selected[6] = {};
 const char *captured[6] = {};
 size_t capturedCount = 0;
 char inventorySession[32] = {};
-char readySession[32] = {};
-// Screen kept while a basket waits for Confirm (BASKET_READY text from the middleware).
-char readyLine1[17] = {};
-char readyLine2[17] = {};
+CheckoutGuidance guidance;
 bool cyclePending = false;
 uint32_t cycleDueAt = 0;
 uint64_t capturedEpoch = 0;
 uint64_t lastDisplayRevision = 0;
 void cancelInventory() {
-  cyclePending = false; inventorySession[0] = 0; readySession[0] = 0;
+  cyclePending = false; inventorySession[0] = 0; guidance.reset();
   responsePending = false; mqttLink.setSession("");
 }
 void resetMqttGeneration() {cancelInventory();lastDisplayRevision=0;}
@@ -86,9 +84,9 @@ void printPaddedLine(const char *text, uint8_t row) {
 void showReady() {
   remoteDisplayActive = false;  // a local screen replaces any remote hold
   localScreenActive = false;
-  if (mqttLink.bulk() && readySession[0]) {
-    printPaddedLine(readyLine1, 0);
-    printPaddedLine(readyLine2, 1);
+  if (mqttLink.bulk() && guidance.ready()) {
+    printPaddedLine(guidance.line1, 0);
+    printPaddedLine(guidance.line2, 1);
     return;
   }
   printPaddedLine("SMART CHECKOUT", 0);
@@ -174,17 +172,15 @@ void handleMqttDisplay(const DisplayMessage &message) {
     if (message.modeEpoch != mqttLink.epoch() || !inventorySession[0] ||
         strcmp(message.sessionId,inventorySession)) return;
     lastDisplayRevision=message.revision;
+    guidance.receive(message.type,inventorySession,message.line1,message.line2);
     if (strcmp(message.type,"BASKET_READY") == 0) {
-      strlcpy(readySession,inventorySession,sizeof(readySession));
-      strlcpy(readyLine1,message.line1,sizeof(readyLine1));
-      strlcpy(readyLine2,message.line2,sizeof(readyLine2));
-      mqttLink.setSession(readySession);
+      mqttLink.setSession(guidance.session);
     } else if (strcmp(message.type,"CHECKOUT_OK") == 0 ||
                strcmp(message.type,"INVENTORY_ERROR") == 0 ||
                strcmp(message.type,"EMPTY_BASKET") == 0 ||
                strcmp(message.type,"SESSION_EXPIRED") == 0 ||
                strcmp(message.type,"CART_CLEARED") == 0) {
-      readySession[0] = 0; inventorySession[0] = 0; mqttLink.setSession("");
+      inventorySession[0] = 0; mqttLink.setSession("");
     }
     // The cycle-1 acknowledgement cannot satisfy the cycle-2 watchdog.
     if (strcmp(message.type,"INVENTORY_START") == 0) return;
@@ -330,7 +326,7 @@ void publishIrChange(int value) {
 
 void publishConfirm() {
   if (!mqttLink.synchronized()) { rejectOffline("CONFIRM"); return; }
-  if (mqttLink.bulk() && !readySession[0]) {
+  if (mqttLink.bulk() && !guidance.ready()) {
     Serial.println("CONFIRM_REJECTED|reason=no-ready-session|");
     showLocalMessage("PLACE BASKET", "FIRST", 2000);
     return;
@@ -344,7 +340,7 @@ void publishConfirm() {
   }
   inputSequence = sequence;
   expectResponse("button");
-  readySession[0] = 0; mqttLink.setSession("");
+  // Confirm opens/starts payment; keep the basket identity until final success.
   Serial.printf(
       "TX|sensor|type=button|value=confirm|seq=%lu|ms=%lu|\r\n",
       static_cast<unsigned long>(sequence),

@@ -36,10 +36,10 @@ test('LEGACY duplicate window unknown tag known scan and physical checkout retai
 test('LEGACY idle deadline blocks checkout without waiting for tick',()=>{let s=legacy();s=core.applyLegacyScanToState(s,rfid(s),products,NOW,{idleMs:30000}).state;assert.equal(core.canCheckout(s,later(30000)),false);assert.equal(core.applyDeviceCheckout(s,confirm(s,{seq:2}),'ORD-1',later(30000)).order,undefined);});
 test('domain transitions preserve deep input immutability and safe integer exhaustion',()=>{const s=ready(),snap=structuredClone(s);core.applyDeviceCheckout(s,confirm(s),'ORD-1',later(400));core.restartCustomerSession(s,action(s,'restart'),NOW);assert.deepEqual(s,snap);const exhausted={...s,revision:Number.MAX_SAFE_INTEGER-1};assert.strictEqual(core.restartCustomerSession(exhausted,action(exhausted,'restart'),NOW).state,exhausted);});
 test('completed result retention caps at100 and cannot reactivate an evicted old session',()=>{const s=ready();s.processedCheckoutResults=Array.from({length:100},(_,i)=>({key:`old-${i}`,orderId:`OLD-${i}`,total:1,completedAt:NOW,completedRevision:i}));const out=core.applyDeviceCheckout(s,confirm(s),'ORD-NEW',NOW);assert.equal(out.state.processedCheckoutResults.length,100);assert.equal(out.state.processedCheckoutResults[0].orderId,'ORD-NEW');assert.equal(out.state.processedCheckoutResults.some(r=>r.key==='old-99'),false);});
-test('ready basket prompts for Confirm instead of signalling success',()=>{
+test('ready basket points to the screen without signalling payment success',()=>{
  const s=acknowledged(),c1=core.applyInventoryCycle(s,inventory(1),registry,catalog,NOW).state;
  const out=core.applyInventoryCycle(c1,inventory(2),registry,catalog,later(300));
  assert.equal(out.result,'READY_TO_PAY');
  assert.deepEqual({type:out.display.type,line1:out.display.line1,line2:out.display.line2,led:out.display.led,beep:out.display.beep},
-  {type:'BASKET_READY',line1:'TOTAL 1995000',line2:'PRESS CONFIRM',led:'off',beep:'none'});
+  {type:'BASKET_READY',line1:'TOTAL 1995000',line2:'CHECK SCREEN',led:'off',beep:'none'});
 });
