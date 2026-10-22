@@ -30,6 +30,10 @@ RFID: deviceId/bootId/connectionId/modeEpoch/seq/ms/ts/uid, UID uppercase 8–14
 
 Display: type,line1,line2,led,beep,holdMs,bootId,connectionId,modeEpoch,sessionId,revision; success thêm orderId. ASCII text <=16; hold <=10000 ms. BASKET_READY và CHECKOUT_OK phải khớp phiên trước khi render; success không thuộc phiên bị bỏ qua.
 
+Thanh toán mô phỏng dùng INFO: SELECT PAYMENT / ON SCREEN, READY TO PAY / CHECK SCREEN, PROCESSING / PLEASE WAIT, PAYMENT FAILED / TRY AGAIN hoặc PAYMENT TIMEOUT / TRY AGAIN. Firmware giữ session và dòng hướng dẫn INFO mới nhất sau khi hết display hold. Confirm chỉ mở phương thức hoặc bắt đầu attempt sẵn sàng; CHECKOUT_OK và order chỉ phát sau khi server xử lý thành công. Thông tin order thêm `payment: {mode:"simulation",method:"qr"|"card",attemptId,status:"succeeded",completedAt}`. Hóa đơn UI giữ 15 giây độc lập hold LCD.
+
+Customer gửi đúng `{action,token}` với action `payment_open`, `payment_qr`, `payment_card`, `payment_start`, `payment_cancel`, `payment_retry`, `payment_finish`. Server gắn giá/giỏ/identity từ state; không nhận số tiền hay kết quả do browser gửi. Operations có `sim_success`, `sim_failure`, `sim_timeout` để chọn kết quả một lần cho attempt bắt đầu tiếp theo. Action `checkout` cũ không được cấp token hay chấp nhận tại Dashboard.
+
 Internal actions dùng commandId 8–64 ký tự alphanumeric/underscore/hyphen. set_mode: action/mode/commandId/expectedRevision/expectedEpoch; restart/hard_reset: action/commandId/expectedRevision/expectedEpoch/sessionId; checkout thêm bootId/connectionId. ping/beep chỉ action/commandId. Không nhận correlation từ browser.
 
 Retained chỉ là projection, không authoritative cart. Xem [quyết định](decisions/uniqlo-wokwi-bulk-checkout.md) cho lifecycle, expiry, crash boundary và schema semantics. Runner cũ chưa được cập nhật/kiểm thử trong đợt compile-only này.
