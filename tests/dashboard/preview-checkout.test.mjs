@@ -18,6 +18,9 @@ test('actual Node-RED kiosk: signed basket, QR/card success, failure retry and r
   await page.getByTestId('customer-checkout').click();
   await page.getByTestId('payment-qr').click();
   await page.getByTestId('payment-start').waitFor();
+  const qr=page.locator('.co-qr svg');
+  const qrBounds=await qr.evaluate(svg=>({size:svg.getBoundingClientRect().width,ink:svg.querySelector('path').getBoundingClientRect().width}));
+  assert.ok(qrBounds.ink>qrBounds.size*0.65,'QR fills its frame so it can be scanned');
   assert.equal(preview.state().orders.length,0);
   await page.getByTestId('payment-start').click();
   await page.getByText('Đang xử lý thanh toán',{exact:true}).waitFor();

@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {runtimeHarness,confirm,EPCS,status,BOOT,CONNECTION} from '../helpers/bulk-fixtures.mjs';
+import {runtimeHarness,confirm,EPCS,status,BOOT,CONNECTION,rfid,wires} from '../helpers/bulk-fixtures.mjs';
 const view=out=>out[2].payload;
 function click(h,action){const out=h.dispatch({tick:true});return h.ui(action,view(out).tokens[action]);}
 function start(h,method='qr'){click(h,'payment_open');click(h,'payment_'+method);return click(h,'payment_start');}
@@ -71,4 +71,27 @@ test('reloading observes pending state but old checkout action cannot bypass pay
  assert.equal(view(out).customer.payment.phase,'PENDING');assert.deepEqual(view(out).customer.payment,safe.payment);
  h.ui('checkout',view(out).tokens.payment_cancel);assert.equal(h.g.get('orders'),undefined);
  assert.equal(Object.hasOwn(view(out).customer.payment,'outcome'),false);
+});
+
+test('LEGACY Confirm cannot dismiss a successful receipt before finish or expiry',t=>{
+ const h=runtimeHarness(t);const ack=h.ack();h.ui('set_mode',view(ack).tokens.set_mode_LEGACY);h.ack();
+ h.mqtt('rfid',rfid(h.state()));start(h,'card');t.mock.timers.tick(3000);
+ const out=h.dispatch({tick:true}),id=view(out).customer.receipt.orderId;
+ const confirmed=h.mqtt('sensor',confirm(h.state(),{seq:2}));
+ assert.equal(view(confirmed).customer.state,'SUCCESS');
+ assert.equal(view(confirmed).customer.receipt.orderId,id);
+ assert.equal(h.g.get('orders').length,1);
+});
+
+test('receipt finish and automatic expiry release the LCD using the completed basket identity',t=>{
+ for(const finish of ['button','timer']){
+  const h=runtimeHarness(t);h.ack();h.basket();const session=h.state().session.sessionId;
+  start(h);t.mock.timers.tick(3000);h.dispatch({tick:true});
+  let out;if(finish==='button')out=click(h,'payment_finish');
+  else {t.mock.timers.tick(15000);out=h.dispatch({tick:true});}
+  const release=wires(out,'display').find(w=>w.payload.line2==='PLACE BASKET');
+  assert.equal(release?.payload.sessionId,session);
+  assert.equal(release?.payload.line1,'THANK YOU');
+  t.mock.timers.reset();
+ }
 });

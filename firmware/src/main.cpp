@@ -63,7 +63,7 @@ uint32_t cycleDueAt = 0;
 uint64_t capturedEpoch = 0;
 uint64_t lastDisplayRevision = 0;
 void cancelInventory() {
-  cyclePending = false; inventorySession[0] = 0; guidance.reset();
+  cyclePending = false; inventorySession[0] = 0; guidance.resetBasket();
   responsePending = false; mqttLink.setSession("");
 }
 void resetMqttGeneration() {cancelInventory();lastDisplayRevision=0;}
@@ -84,6 +84,9 @@ void printPaddedLine(const char *text, uint8_t row) {
 void showReady() {
   remoteDisplayActive = false;  // a local screen replaces any remote hold
   localScreenActive = false;
+  if (guidance.holdingReceipt(millis())) {
+    printPaddedLine(guidance.line1,0);printPaddedLine(guidance.line2,1);return;
+  }
   if (mqttLink.bulk() && guidance.ready()) {
     printPaddedLine(guidance.line1, 0);
     printPaddedLine(guidance.line2, 1);
@@ -169,10 +172,11 @@ void handleMqttDisplay(const DisplayMessage &message) {
   if(message.revision <= lastDisplayRevision) return;
   const bool bulk = mqttLink.bulk();
   if (bulk) {
-    if (message.modeEpoch != mqttLink.epoch() || !inventorySession[0] ||
-        strcmp(message.sessionId,inventorySession)) return;
+    const bool receiptRelease=guidance.matchesReceiptRelease(message.type,message.sessionId,message.line1,message.line2);
+    if (message.modeEpoch != mqttLink.epoch() || (!receiptRelease &&
+        (!inventorySession[0] || strcmp(message.sessionId,inventorySession)))) return;
     lastDisplayRevision=message.revision;
-    guidance.receive(message.type,inventorySession,message.line1,message.line2);
+    guidance.receive(message.type,message.sessionId,message.line1,message.line2,millis());
     if (strcmp(message.type,"BASKET_READY") == 0) {
       mqttLink.setSession(guidance.session);
     } else if (strcmp(message.type,"CHECKOUT_OK") == 0 ||
@@ -185,6 +189,7 @@ void handleMqttDisplay(const DisplayMessage &message) {
     // The cycle-1 acknowledgement cannot satisfy the cycle-2 watchdog.
     if (strcmp(message.type,"INVENTORY_START") == 0) return;
   }
+  if(!bulk)guidance.receive(message.type,message.sessionId,message.line1,message.line2,millis());
   lastDisplayRevision=message.revision;
   responsePending = false;  // the correlated middleware response
   localScreenActive = false;
@@ -208,6 +213,7 @@ void handleMqttDisplay(const DisplayMessage &message) {
 
 // Returns the LCD to the ready screen when a remote or local message expires.
 void updateScreens() {
+  if(guidance.expireReceipt(millis()))showReady();
   if (remoteDisplayActive &&
       static_cast<int32_t>(millis() - remoteDisplayResetAt) >= 0) {
     showReady();
@@ -325,6 +331,7 @@ void publishIrChange(int value) {
 }
 
 void publishConfirm() {
+  if(guidance.holdingReceipt(millis())) {showLocalMessage("PAYMENT OK","TAKE YOUR ITEMS",1000);return;}
   if (!mqttLink.synchronized()) { rejectOffline("CONFIRM"); return; }
   if (mqttLink.bulk() && !guidance.ready()) {
     Serial.println("CONFIRM_REJECTED|reason=no-ready-session|");
@@ -350,6 +357,7 @@ void publishConfirm() {
 // Reads a tag, normalises the UID and publishes it. The middleware decides
 // what the scan means; the device only shows the answer.
 void readRfid() {
+  if(guidance.holdingReceipt(millis()))return;
   if (mqttLink.bulk()) return;
   if (!rfid.PICC_IsNewCardPresent() || !rfid.PICC_ReadCardSerial()) return;
   if (!mqttLink.synchronized()) {
@@ -401,6 +409,7 @@ void readSelectors() {
   }
 }
 void startInventorySession() {
+  if(guidance.holdingReceipt(millis())) {showLocalMessage("PAYMENT OK","TAKE YOUR ITEMS",1000);return;}
   cancelInventory();
   if (!mqttLink.synchronized()) { rejectOffline("BASKET"); return; }
   if(inputSequence>=UINT32_MAX-1) {showLocalMessage("RESTART DEVICE","SEQ EXHAUSTED",3000);return;}

@@ -216,6 +216,7 @@ function createRuntime(options={}) {
     }
     function paymentAction(s,action) {
       const t=payment.transitionPayment(s,action,now,{attemptId:crypto.randomUUID(),outcome:s.nextSimulationOutcome||'success'});
+      if(action==='payment_finish')t.previousSession=s.receipt?.sessionId||null;
       if(t.baseRevision!==undefined&&t.state.payment?.phase==='PENDING'&&s.payment?.phase!=='PENDING') delete t.state.nextSimulationOutcome;
       return t;
     }
@@ -273,7 +274,7 @@ function createRuntime(options={}) {
             }
             t=core.acknowledgeDeviceStatus(s,p,{retained:msg.retain===true&&p.online!==false},now);
             if(p.online===true&&t.result==='MODE_MISMATCH') mqtt.push(...projections(s,now),wire(deviceId,'command',{cmd:'ping'}));
-          } else if(['inventory','rfid'].includes(leaf)&&s.receipt&&s.successUntil>Date.parse(now)) logs.push(log(deviceId,'BASKET_BLOCKED',{reason:'receipt-visible'}));
+          } else if((['inventory','rfid'].includes(leaf)||leaf==='sensor')&&s.receipt&&s.successUntil>Date.parse(now)) logs.push(log(deviceId,'BASKET_BLOCKED',{reason:'receipt-visible'}));
           else if(leaf==='inventory') t=core.applyInventoryCycle(s,p,registry,catalog,now);
           else if(leaf==='rfid') {t=core.applyLegacyScanToState(s,p,products,now,limits);if(t.baseRevision!==undefined){delete t.state.tagDeadline;t.state.payment=null;}}
           else if(leaf==='sensor'&&p.type==='button') {
@@ -318,7 +319,7 @@ function createRuntime(options={}) {
         else if(p.action==='set_mode') t=core.setIngestionMode(s,p,now);
         else if(p.action==='hard_reset') t=core.hardResetDeviceState(s,p,now);
         else if(p.action==='restart') t=core.restartCustomerSession(s,p,now);
-        if(t) {t.previousSession=s.session?.sessionId||null;if(t.baseRevision!==undefined) apply(t);}
+        if(t) {t.previousSession=t.previousSession||s.session?.sessionId||null;if(t.baseRevision!==undefined) apply(t);}
       }
     }
     if(msg.tick===true) {
