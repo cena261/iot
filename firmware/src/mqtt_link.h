@@ -41,6 +41,7 @@ class MqttLink {
 
   void receive(char *topic, byte *payload, unsigned int length);
   void serviceWifiAndTime();
+  void requestTime();
   void attemptConnect();
   void scheduleRetry();
   void buildTopic(char *destination, size_t size, const char *leaf) const;
@@ -56,6 +57,8 @@ class MqttLink {
   uint32_t reconnects_ = 0;
   uint32_t connectedAt_ = 0;
   uint32_t lastWifiRetryAt_ = 0;
+  uint32_t lastNtpRequestAt_ = 0;
+  static constexpr uint32_t NTP_RETRY_MS = 10000;
   bool wifiReady_ = false;
   bool timeReady_ = false;
   bool connectedOnce_ = false;
