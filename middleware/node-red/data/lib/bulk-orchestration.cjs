@@ -1,5 +1,6 @@
 'use strict';
 const core = require('./checkout-core.cjs');
+const payment = require('./payment-core.cjs');
 const deviceAuth = require('./device-auth.cjs');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
@@ -43,7 +44,7 @@ function createRuntime(options={}) {
   const secretHex=authOptions.secretHex,deviceRegistry=authOptions.registry;
   const authSessions=new Map(),seenNonces=new Map(),failSentAt=new Map(); // sessions live in memory: a restart forces re-auth
   const SIGNED_LEAVES=['inventory','rfid','sensor'],SESSION_TTL_S=86400,FAIL_REPLY_GAP_MS=5000;
-  const holdMs=Math.min(10000,Math.max(2000,Number(process.env.CHECKOUT_SUCCESS_HOLD_MS)||5000));
+  const holdMs=15000;
   const limits={idleMs:Math.min(86400,Math.max(30,Number(process.env.CART_IDLE_TIMEOUT_S)||300))*1000};
   const tokenTtl=120000;
   const clone=x=>JSON.parse(JSON.stringify(x));
@@ -115,10 +116,10 @@ function createRuntime(options={}) {
     return states;
   }
   function presentation(s,now) {
+    if(s.receipt&&s.successUntil>Date.parse(now)) return 'SUCCESS';
     if(!ready||!catalogReady) return 'SYSTEM_LOADING';
     if(!s.online) return 'DEVICE_OFFLINE';
     if(!s.acknowledged) return 'MODE_SYNCING';
-    if(s.receipt&&s.successUntil>Date.parse(now)) return 'SUCCESS';
     return s.cart.state;
   }
   function bundle(g,s,now) {
@@ -127,11 +128,19 @@ function createRuntime(options={}) {
     // Reuse valid tokens; rebuild presence/history/revenue on every dispatch.
     const reuse=activeBundle?.key===currentKey&&activeBundle.until>Date.now()+2000;
     const issued=reuse?activeBundle.payload.tokens:{};
-    const actions=['restart','set_mode_BULK','set_mode_LEGACY','hard_reset','ping','beep'];
-    if(core.canCheckout(s,now)&&ready) actions.push('checkout');
+    const actions=['restart','set_mode_BULK','set_mode_LEGACY','hard_reset','ping','beep',...payment.OPERATOR_ACTIONS];
+    if(state==='SUCCESS') actions.push('payment_finish');
+    else if(core.canCheckout(s,now)&&ready) {
+      const phase=s.payment?.phase;
+      if(!phase) actions.push('payment_open');
+      if(['METHOD','PREPARED'].includes(phase)) actions.push('payment_qr','payment_card');
+      if(phase==='PREPARED') actions.push('payment_start');
+      if(['FAILED','EXPIRED'].includes(phase)) actions.push('payment_retry');
+      if(phase) actions.push('payment_cancel');
+    }
     if(!reuse) for(const [token,value] of tokens) if(value.deviceId===s.deviceId) tokens.delete(token);
     for(const action of reuse?[]:actions) {
-      if(!ready||!catalogReady) continue;
+      if((!ready||!catalogReady)&&action!=='payment_finish') continue;
       const token=crypto.randomBytes(16).toString('hex');
       tokens.set(token,{action:action.startsWith('set_mode_')?'set_mode':action,targetMode:action.startsWith('set_mode_')?action.slice(9):null,deviceId:s.deviceId,revision:s.revision,epoch:s.modeEpoch,sessionId:s.session?.sessionId||null,bootId:s.bootId,connectionId:s.connectionId,expires:Date.now()+tokenTtl});
       issued[action]=token;
@@ -141,8 +150,9 @@ function createRuntime(options={}) {
     for(const [token] of deviceTokens.slice(0,Math.max(0,deviceTokens.length-20))) tokens.delete(token);
     const orders=(g.get('orders')||[]).filter(o=>o.deviceId===s.deviceId);
     const showItems=!['SYSTEM_LOADING','DEVICE_OFFLINE','MODE_SYNCING'].includes(state);
-    const customer={deviceId:s.deviceId,state,mode:s.mode,items:showItems?view.items:[],total:showItems?view.total:0,totalQty:showItems?view.totalQty:0,canCheckout:view.canCheckout&&ready,canRestart:ready,attentionReason:s.attentionReason,receipt:state==='SUCCESS'?s.receipt:null};
+    const customer={deviceId:s.deviceId,state,mode:s.mode,items:showItems?view.items:[],total:showItems?view.total:0,totalQty:showItems?view.totalQty:0,canCheckout:view.canCheckout&&ready,canRestart:ready&&state!=='SUCCESS',attentionReason:s.attentionReason,receipt:state==='SUCCESS'?s.receipt:null,payment:payment.paymentView(s,now),successUntil:state==='SUCCESS'?s.successUntil:null};
     const operations={firmware:statusDiagnostics[s.deviceId]?.fw||null,modeAcknowledged:s.acknowledged,tagCount:s.session?.epcs?.length||0,expiresAt:s.session?.readyUntil?new Date(s.session.readyUntil).toISOString():null,lastSeen:lastSeen[s.deviceId]?new Date(lastSeen[s.deviceId]).toISOString():null,health:{MQTT:brokerConnected?'Connected':'Offline',Catalog:catalogReady?'Ready':'Unavailable',Device:s.online?'Online':'Offline'},...core.deviceSessionView(s.deviceId,s,now),state,domainState:s.cart.state,online:s.online,ready:catalogReady&&ready,canCheckout:view.canCheckout,revision:s.revision,items:view.items,total:view.total,totalQty:view.totalQty,revenue:core.revenueToday(orders,now),orders:orders.slice(0,10),alerts:(g.get('bulkAlerts')||[]).filter(a=>a.deviceId===s.deviceId).slice(0,10),history:(g.get('history','memory')||{})[s.deviceId]||[],lastAcceptedSeq:s.lastAcceptedEvent?.seq||null,readyUntil:s.session?.readyUntil||null};
+    operations.nextSimulationOutcome=s.nextSimulationOutcome||'success';
     const payload={customer,operations,tokens:issued};
     activeBundle={key:currentKey,until:reuse?activeBundle.until:Date.now()+tokenTtl,payload};return payload;
   }
@@ -154,6 +164,7 @@ function createRuntime(options={}) {
     const token=tokens.get(payload.token);tokens.delete(payload.token); // consume before validation/dispatch
     if(!token||token.action!==payload.action||token.expires<Date.now()||token.deviceId!==s.deviceId||token.revision!==s.revision||token.epoch!==s.modeEpoch||token.sessionId!==(s.session?.sessionId||null)||token.bootId!==s.bootId||token.connectionId!==s.connectionId) return null;
     const commandId=`UI-${crypto.randomBytes(12).toString('hex')}`;
+    if([...payment.CUSTOMER_ACTIONS,...payment.OPERATOR_ACTIONS].includes(payload.action)) return {action:payload.action,commandId};
     if(['ping','beep'].includes(payload.action)) return {action:payload.action,commandId};
     const command={action:payload.action,commandId,expectedRevision:token.revision,expectedEpoch:token.epoch};
     if(payload.action==='set_mode') command.mode=token.targetMode;
@@ -167,6 +178,10 @@ function createRuntime(options={}) {
     function apply(t) {
       // Reload canonical map at commit rather than trusting producer snapshots.
       const latest=g.get('deviceStates')||{};
+      const previous=latest[t.state.deviceId];
+      if(previous?.receipt&&previous.successUntil>Date.parse(now)&&['DEVICE_OFFLINE','ACKNOWLEDGED'].includes(t.result)) {
+        t.state.receipt=previous.receipt;t.state.successUntil=previous.successUntil;
+      }
       if(!commitTransition(latest,t)) return false;
       states=latest;g.set('deviceStates',latest);activeBundle=null;
       const s=t.state;mqtt.push(...projections(s,now));
@@ -179,6 +194,7 @@ function createRuntime(options={}) {
         g.set('bulkAlerts',[{...t.alert,deviceId:s.deviceId,ts:now},...(g.get('bulkAlerts')||[])].slice(0,100));
       }
       logs.push(log(s.deviceId,t.result,{revision:s.revision,modeEpoch:s.modeEpoch,sessionId:s.session?.sessionId||null}));
+      if(previous?.payment&&!s.payment&&!t.order&&!['PAYMENT_CANCELLED','PAYMENT_FINISHED'].includes(t.result)) logs.push(log(s.deviceId,'PAYMENT_CANCELLED',{attemptId:previous.payment.attemptId||null,reason:t.result}));
       if(t.order) {
         if(t.orderSeq) g.set('orderSeq',t.orderSeq);
         const history=g.get('orders')||[];
@@ -196,6 +212,21 @@ function createRuntime(options={}) {
         }
       }
       return true;
+    }
+    function paymentAction(s,action) {
+      const t=payment.transitionPayment(s,action,now,{attemptId:crypto.randomUUID(),outcome:s.nextSimulationOutcome||'success'});
+      if(t.baseRevision!==undefined&&t.state.payment?.phase==='PENDING'&&s.payment?.phase!=='PENDING') delete t.state.nextSimulationOutcome;
+      return t;
+    }
+    function settle(s,attempt) {
+      const seq=core.nextOrderId(g.get('orderSeq'),new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Ho_Chi_Minh',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(now)).replaceAll('-',''));
+      const p={action:'checkout',commandId:'PAY-'+attempt.attemptId,expectedRevision:s.revision,expectedEpoch:s.modeEpoch,sessionId:s.session?.sessionId||null,bootId:s.bootId,connectionId:s.connectionId};
+      const t=core.applyDeviceCheckout(s,p,seq.orderId,now);
+      if(t.order) {
+        t.order.payment={mode:'simulation',method:attempt.method,attemptId:attempt.attemptId,status:'succeeded',completedAt:now};
+        t.state.receipt=t.order;t.orderSeq=seq.seqState;t.state.successUntil=Date.parse(now)+holdMs;t.previousSession=s.session?.sessionId||null;
+        if(apply(t)) logs.push(log(s.deviceId,'PAYMENT_SUCCEEDED',{orderId:t.order.orderId,method:attempt.method,attemptId:attempt.attemptId}));
+      }
     }
     if(ready) for(const deviceId of allowed) {const s=states[deviceId],t=core.expireDeviceState(s,now,limits);t.previousSession=s.session?.sessionId||null;if(t.baseRevision!==undefined&&apply(t)) expiredNow.add(deviceId);}
     if(msg.brokerState) {
@@ -241,11 +272,19 @@ function createRuntime(options={}) {
             }
             t=core.acknowledgeDeviceStatus(s,p,{retained:msg.retain===true&&p.online!==false},now);
             if(p.online===true&&t.result==='MODE_MISMATCH') mqtt.push(...projections(s,now),wire(deviceId,'command',{cmd:'ping'}));
-          } else if(leaf==='inventory') t=core.applyInventoryCycle(s,p,registry,catalog,now);
-          else if(leaf==='rfid') {t=core.applyLegacyScanToState(s,p,products,now,limits);if(t.baseRevision!==undefined) delete t.state.tagDeadline;}
+          } else if(['inventory','rfid'].includes(leaf)&&s.receipt&&s.successUntil>Date.parse(now)) logs.push(log(deviceId,'BASKET_BLOCKED',{reason:'receipt-visible'}));
+          else if(leaf==='inventory') t=core.applyInventoryCycle(s,p,registry,catalog,now);
+          else if(leaf==='rfid') {t=core.applyLegacyScanToState(s,p,products,now,limits);if(t.baseRevision!==undefined){delete t.state.tagDeadline;t.state.payment=null;}}
           else if(leaf==='sensor'&&p.type==='button') {
-            const seq=core.nextOrderId(g.get('orderSeq'),new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Ho_Chi_Minh',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(now)).replaceAll('-',''));
-            t=core.applyDeviceCheckout(s,p,seq.orderId,now);if(expiredNow.has(s.deviceId)&&t.result==='SESSION_EXPIRED') {delete t.display;delete t.alert;}if(t.order) {t.orderSeq=seq.seqState;t.state.successUntil=Date.parse(now)+holdMs;}
+            const kind=core.classifyDeviceEvent(s,p);
+            if(kind!=='NEW') t={state:s,result:kind};
+            else if(s.mode==='BULK'&&p.sessionId!==s.session?.sessionId) t={state:s,result:'NOT_READY'};
+            else if(!core.canCheckout(s,now)) t=core.applyDeviceCheckout(s,p,undefined,now);
+            else {
+              const action=!s.payment?'payment_open':s.payment.phase==='PREPARED'?'payment_start':null;
+              t=action?paymentAction(s,action):{state:clone(s),baseRevision:s.revision,baseEpoch:s.modeEpoch,result:'PAYMENT_WAITING',display:{type:'INFO',line1:s.payment.phase==='PENDING'?'PROCESSING':'SELECT PAYMENT',line2:'CHECK SCREEN',led:'off',beep:'none',holdMs:3000}};
+              if(t.baseRevision!==undefined){t.state.revision=s.revision+1;t.state.lastAcceptedEvent={bootId:p.bootId,seq:p.seq,fingerprint:JSON.stringify(Object.fromEntries(Object.keys(p).sort().map(k=>[k,p[k]])))};}
+            }
           } else if(leaf==='sensor'&&s.mode==='LEGACY') {
             const kind=core.classifyDeviceEvent(s,p);
             if(kind==='NEW') {
@@ -263,20 +302,21 @@ function createRuntime(options={}) {
           }
         }
       }
-    } else if(msg.actionInput===true&&ready&&catalogReady) {
+    } else if(msg.actionInput===true&&catalogReady&&(ready||msg.payload?.action==='payment_finish')) {
       const s=states[demo],p=authorize(msg.payload,s);
       activeBundle=null;
       if(!p) logs.push(log(demo,'ACTION_REJECTED',{reason:'invalid-or-stale-token'}));
       else if(['ping','beep'].includes(p.action)) mqtt.push(wire(demo,'command',{cmd:p.action}));
       else {
         let t;
-        if(p.action==='set_mode') t=core.setIngestionMode(s,p,now);
+        if(payment.CUSTOMER_ACTIONS.includes(p.action)) t=paymentAction(s,p.action);
+        else if(payment.OPERATOR_ACTIONS.includes(p.action)) {
+          const next=clone(s);next.nextSimulationOutcome=p.action.slice(4);next.revision++;
+          t={state:next,baseRevision:s.revision,baseEpoch:s.modeEpoch,result:'SIMULATION_CONFIGURED'};
+        }
+        else if(p.action==='set_mode') t=core.setIngestionMode(s,p,now);
         else if(p.action==='hard_reset') t=core.hardResetDeviceState(s,p,now);
         else if(p.action==='restart') t=core.restartCustomerSession(s,p,now);
-        else if(p.action==='checkout') {
-          const seq=core.nextOrderId(g.get('orderSeq'),new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Ho_Chi_Minh',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(now)).replaceAll('-',''));
-          t=core.applyDeviceCheckout(s,p,seq.orderId,now);if(expiredNow.has(s.deviceId)&&t.result==='SESSION_EXPIRED') {delete t.display;delete t.alert;}if(t.order) {t.orderSeq=seq.seqState;t.state.successUntil=Date.parse(now)+holdMs;}
-        }
         if(t) {t.previousSession=s.session?.sessionId||null;if(t.baseRevision!==undefined) apply(t);}
       }
     }
@@ -299,6 +339,14 @@ function createRuntime(options={}) {
           const next=clone(current);delete next.tagDeadline;next.revision++;
           apply({state:next,baseRevision:current.revision,baseEpoch:current.modeEpoch,result:'TAG_TIMEOUT',display:core.tagTimeoutDisplay(),alert:{code:'TAG_TIMEOUT',severity:'warning',message:'Tag not found'}});
         }
+      }
+      for(const deviceId of allowed) {
+        const s=states[deviceId];
+        if(s.receipt&&s.successUntil<=Date.parse(now)) {apply(paymentAction(s,'payment_finish'));continue;}
+        if(!ready||!catalogReady) continue;
+        const result=payment.advancePayment(s,now);
+        if(result.settle) settle(s,result.payment);
+        else if(result.baseRevision!==undefined) apply(result);
       }
     }
     for(const entry of logs) persist.deviceEvent(entry,now);

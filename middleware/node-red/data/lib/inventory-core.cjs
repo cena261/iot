@@ -54,7 +54,7 @@ function validateEvent(topic, p, allowedDeviceIds = []) {
   return {ok:true,deviceId,leaf};
 }
 function emptyDeviceState(deviceId) {
-  return {schema:1,deviceId,revision:0,modeEpoch:0,mode:'BULK',bootId:null,connectionId:null,acknowledged:false,online:false,cart:cart(),session:null,lastAcceptedEvent:null,attentionReason:null,processedCheckoutResults:[],updatedAt:null,receipt:null,successUntil:null};
+  return {schema:1,deviceId,revision:0,modeEpoch:0,mode:'BULK',bootId:null,connectionId:null,acknowledged:false,online:false,cart:cart(),session:null,lastAcceptedEvent:null,attentionReason:null,processedCheckoutResults:[],updatedAt:null,receipt:null,successUntil:null,payment:null};
 }
 function unchanged(state,result) { return {state,result}; }
 function changed(state,next,result,extra={}) {
@@ -62,7 +62,7 @@ function changed(state,next,result,extra={}) {
   next.revision=state.revision+1;
   return {state:next,baseRevision:state.revision,baseEpoch:state.modeEpoch,result,...extra};
 }
-function cleared(s,domain='IDLE') {delete s.legacyExpiresAt;delete s.tagDeadline;s.cart=cart();s.cart.state=domain;s.session=null;s.attentionReason=null;s.receipt=null;s.successUntil=null;}
+function cleared(s,domain='IDLE') {delete s.legacyExpiresAt;delete s.tagDeadline;s.payment=null;s.cart=cart();s.cart.state=domain;s.session=null;s.attentionReason=null;s.receipt=null;s.successUntil=null;}
 function feedback(type,line1,line2='PLACE BASKET',led='off',beep='none') {return {type,line1,line2,led,beep,holdMs:3000};}
 function acknowledgeDeviceStatus(state,p,{retained=false}={},nowIso) {
   if(retained) return unchanged(state,'RETAINED_STATUS');

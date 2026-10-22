@@ -48,3 +48,9 @@ export function runtimeHarness(t,{seed={},deviceIds=[DEVICE],bootstrap=true,...o
  return {g,dispatch,mqtt,bootstrap:bootOutput,state:()=>g.get('deviceStates')[DEVICE],ack(){const s=this.state();return mqtt('status',status({mode:s.mode,modeEpoch:s.modeEpoch,uptimeS:Math.floor((Date.now()-Date.parse(NOW))/1000)}));},basket(epcs=EPCS,startSeq=1){const s=this.state(),sessionId=`INV-${BOOT}-${startSeq.toString(16).toUpperCase().padStart(8,'0')}`;mqtt('inventory',inventory(1,{epcs,modeEpoch:s.modeEpoch,seq:startSeq,sessionId}));t.mock.timers.tick(300);return mqtt('inventory',inventory(2,{epcs,modeEpoch:s.modeEpoch,seq:startSeq+1,sessionId}));},ui(type,token){return dispatch({actionInput:true,payload:{action:type,token}});}};
 }
 export function wires(out,leaf) {return (out[0]||[]).filter(m=>m.topic.endsWith('/'+leaf)).map(m=>({...m,payload:JSON.parse(m.payload)}));}
+export function settlePayment(h,t,method='qr') {
+ for(const action of ['payment_open','payment_'+method,'payment_start']) {
+  const out=h.dispatch({tick:true});h.ui(action,out[2].payload.tokens[action]);
+ }
+ t.mock.timers.tick(3000);return h.dispatch({tick:true});
+}
