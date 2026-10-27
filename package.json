@@ -15,7 +15,7 @@
     "test:db": "node --test --test-reporter=tap tests/db/*.test.mjs",
     "test:web": "node --test --test-reporter=tap tests/web/*.test.mjs",
     "preview:checkout": "node scripts/preview-checkout.mjs",
-    "test:checkout": "node scripts/sync-dashboard.mjs --check && node --test tests/unit/payment-core.test.mjs tests/integration/*.test.mjs tests/dashboard/customer-template.test.mjs tests/dashboard/preview-checkout.test.mjs",
+    "test:checkout": "node scripts/sync-dashboard.mjs --check && node --test tests/unit/payment-core.test.mjs tests/integration/*.test.mjs tests/dashboard/customer-template.test.mjs tests/dashboard/preview-checkout.test.mjs tests/dashboard/preview-live-device.test.mjs",
     "dashboard:sync": "node scripts/sync-dashboard.mjs"
   },
   "devDependencies": {

@@ -11,6 +11,10 @@ Payment có các pha METHOD → PREPARED → PENDING → SUCCESS hoặc FAILED/E
 
 SUCCESS giữ hóa đơn 15 giây hoặc đến khi bấm Hoàn tất, kể cả máy đọc mất kết nối. Giỏ mới bị chặn trong thời gian giữ hóa đơn. Pending bị hủy nếu giỏ, epoch, identity hoặc kết nối thay đổi; tải lại trang chỉ đọc trạng thái server và không bắt đầu lại giao dịch. Nút Confirm mở chọn phương thức, hoặc bắt đầu attempt đã chuẩn bị; không trực tiếp tạo đơn.
 
+Thiết bị kiểm tra tập EPC mỗi 1 giây trong phiên BULK. Nếu khách thêm/lấy bớt hàng, màn hình trở lại kiểm tra giỏ với tổng mới; phương thức/attempt cũ bị hủy. Nếu giỏ không đổi, giữ nguyên màn QR/thẻ/pending và token. Lấy hết hàng hiển thị màn đặt giỏ; thêm lại trong cùng phiên được nhận diện tự động. Thẻ lạ chặn thanh toán cho tới khi được lấy ra. Giỏ vẫn hết hạn sau 120 giây kể từ kiểm kê ban đầu. Mất check quá 2,5 giây làm phiên ABORTED ở lượt kiểm tra tiếp theo và cần Place Basket lại; heartbeat online không thay cho kiểm tra giỏ.
+
+Preview có **Lấy bớt 1 món**, **Khôi phục 5 món**, **Lấy hết hàng** để thử thay đổi trước/trong thanh toán mà không tạo phiên kiểm kê mới. Cần triển khai firmware và flows có `inventory_check` cùng nhau.
+
 Token server single-use TTL 120 s, cap 20/device; mọi mutation gắn current revision/epoch/session/identity. Token cũ bị chặn và UI nhận snapshot mới. Mode/reset làm rỗng giỏ và yêu cầu firmware đồng bộ; không hồi phục payable cart sau reconnect.
 
 `npm run preview:checkout` chạy bản demo cục bộ. `npm run test:checkout` kiểm tra domain/runtime và Chromium thật với Node-RED + MQTT, gồm QR/thẻ, tải lại lúc pending, thất bại/thử lại và không tràn ngang tại 1366×768, 1024×768, 390×844. Template nguồn nằm trong `middleware/node-red/data/lib/`; chạy `npm run dashboard:sync` sau khi sửa để cập nhật `flows.json` dùng khi triển khai.

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
 import {startPreview} from '../../scripts/preview/checkout-server.mjs';
 
-test('actual Node-RED kiosk: signed basket, QR/card success, failure retry and responsive screens',{timeout:90000},async()=>{
+test('actual Node-RED kiosk: live basket checks, QR/card success, failure retry and responsive screens',{timeout:120000},async()=>{
  const preview=await startPreview({port:0,quiet:true});
  const browser=await chromium.launch({headless:true});
  try{
@@ -18,6 +18,18 @@ test('actual Node-RED kiosk: signed basket, QR/card success, failure retry and r
   await page.getByTestId('customer-checkout').click();
   await page.getByTestId('payment-qr').click();
   await page.getByTestId('payment-start').waitFor();
+  // The toolbar changes the simulated physical basket; the periodic device
+  // observation must invalidate the prepared attempt without another placement.
+  const oldAttempt=preview.state().device.payment.attemptId;
+  await page.getByRole('button',{name:'Lấy bớt 1 món',exact:true}).click();
+  await page.getByTestId('customer-checkout').waitFor();
+  assert.match(await page.getByTestId('customer-total').innerText(),/1\.746\.000/);
+  assert.equal(preview.state().device.payment,null);
+  await page.getByRole('button',{name:'Khôi phục 5 món',exact:true}).click();
+  await page.getByTestId('customer-total').filter({hasText:'1.995.000'}).waitFor();
+  await page.getByTestId('customer-checkout').click();await page.getByTestId('payment-qr').click();
+  await page.getByTestId('payment-start').waitFor();
+  assert.notEqual(preview.state().device.payment.attemptId,oldAttempt);
   const qr=page.locator('.co-qr svg');
   const qrBounds=await qr.evaluate(svg=>({size:svg.getBoundingClientRect().width,ink:svg.querySelector('path').getBoundingClientRect().width}));
   assert.ok(qrBounds.ink>qrBounds.size*0.65,'QR fills its frame so it can be scanned');
@@ -44,21 +56,35 @@ test('actual Node-RED kiosk: signed basket, QR/card success, failure retry and r
    await page.setViewportSize(size);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   }
   await page.getByRole('button',{name:/^Hoàn tất/}).click();
+  await preview.device.basket();await page.getByTestId('customer-checkout').click();
+  await page.getByTestId('payment-qr').click();await page.getByTestId('payment-start').click();
+  await page.getByText('Đang xử lý thanh toán',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'Lấy bớt 1 món',exact:true}).click();
+  await page.getByTestId('customer-checkout').waitFor();
+  assert.match(await page.getByTestId('customer-total').innerText(),/1\.746\.000/);
+  assert.equal(preview.state().orders.length,2,'changed pending basket cannot create the old order');
+  await page.getByTestId('customer-checkout').click();await page.getByTestId('payment-card').click();
+  await page.getByTestId('payment-start').click();await page.getByTestId('customer-order-id').waitFor({timeout:15000});
+  assert.equal(preview.state().orders.length,3);assert.equal(preview.state().orders[0].total,1746000);
+  await page.getByRole('button',{name:/^Hoàn tất/}).click();
   await preview.device.basket(true);
   await page.getByText('Có sản phẩm chưa nhận diện được.',{exact:false}).waitFor();
   assert.equal(await page.getByTestId('customer-checkout').count(),0);
-  await page.getByTestId('customer-restart').click();
+  await page.getByRole('button',{name:'Khôi phục 5 món',exact:true}).click();
+  await page.getByTestId('customer-checkout').waitFor();
+  await page.getByRole('button',{name:'Lấy hết hàng',exact:true}).click();
   await page.getByText('Đặt giỏ hàng.',{exact:false}).waitFor();
-  await preview.device.basket();await page.getByTestId('customer-checkout').waitFor();
+  await page.getByRole('button',{name:'Khôi phục 5 món',exact:true}).click();
+  await page.getByTestId('customer-checkout').waitFor();
   await preview.device.confirm();await page.getByTestId('payment-card').click();
-  assert.equal(preview.state().orders.length,2);
+  assert.equal(preview.state().orders.length,3);
   await page.getByTestId('payment-start').click();
   await page.getByText('Đang xử lý thanh toán',{exact:true}).waitFor();
   await preview.device.disconnect();
   await page.getByText('Máy đọc đang mất kết nối.',{exact:false}).waitFor();
   await page.waitForTimeout(3500);await preview.device.connect();
   await page.getByText('Đặt giỏ hàng.',{exact:false}).waitFor();
-  assert.equal(preview.state().orders.length,2,'disconnected payment never settles');
+  assert.equal(preview.state().orders.length,3,'disconnected payment never settles');
   assert.deepEqual(errors,[]);
  }finally{await browser.close();await preview.stop();}
 });

@@ -21,6 +21,8 @@ Mở <http://127.0.0.1:1880/dashboard/checkout>, bấm **Đặt giỏ 5 món**, 
 
 Trang <http://127.0.0.1:1880/dashboard/operations> có nhóm **Thanh toán mô phỏng** để chọn kết quả thành công/thất bại/hết thời gian cho lần tiếp theo. Thanh demo phía trên cho phép thử thẻ lạ, Confirm và mất kết nối.
 
+Trong lúc chờ hoặc xử lý thanh toán, thiết bị gửi danh sách EPC đang có trong giỏ **mỗi 1 giây**. Thử **Lấy bớt 1 món** trong preview: sau lần kiểm tra kế tiếp, giỏ từ 5 còn 4 món và tổng từ 1.995.000 đ còn 1.746.000 đ; lần thanh toán đang chuẩn bị/chờ bị hủy, khách kiểm tra lại rồi chọn phương thức mới. **Khôi phục 5 món** và **Lấy hết hàng** mô phỏng thay đổi giỏ mà không cần Place Basket lại. Giỏ không đổi vẫn tiếp tục thanh toán bình thường. Kiểm tra định kỳ không kéo dài hạn giỏ 120 giây.
+
 Preview chạy Node-RED và broker MQTT cục bộ với thiết bị giả lập có chữ ký, chỉ nghe tại `127.0.0.1`. Không cần Docker, `.env` hay đăng nhập; dữ liệu tạm mất khi dừng, không gửi Telegram, không ghi Neon, không thu tiền. Có thể đổi cổng bằng biến `PREVIEW_PORT`. Nhấn Ctrl+C để dừng. `npm run test:checkout` chạy bộ kiểm thử thanh toán và trình duyệt của preview.
 
 ### Chạy cùng ESP32 / Wokwi
@@ -41,11 +43,13 @@ Chạy test bằng `npm ci`, `npx playwright install chromium`, `docker build -t
 
 1. Chờ máy đọc đồng bộ chế độ BULK.
 2. Gạt nấc 1 đến 5 của DIP switch (giỏ hàng) sang ON để bỏ năm chiếc vào giỏ; LCD báo nấc vừa đổi và số món trong giỏ. Nấc 1 và 2 cùng SKU AIRism.
-3. Nhấn **Place Basket / IR**. ESP32 chụp tập thẻ một lần, gửi cycle 1 rồi cycle 2 sau ít nhất 300 ms. Giỏ có 5 chiếc / 4 dòng / **1.995.000 đ**.
+3. Nhấn **Place Basket / IR**. ESP32 lấy tập thẻ cho cycle 1 rồi đọc lại cho cycle 2 sau ít nhất 300 ms. Hai tập phải khớp; sau đó kiểm tra giỏ mỗi 1 giây tới khi thanh toán xong/hủy/hết hạn. Giỏ có 5 chiếc / 4 dòng / **1.995.000 đ**.
 4. Chọn **Tiếp tục thanh toán** trên Dashboard hoặc nhấn Confirm để mở chọn phương thức. Chọn QR/thẻ, rồi bấm quét/chạm mô phỏng (hoặc Confirm khi phương thức đã sẵn sàng). Chỉ sau khi xử lý thành công mới tạo đơn, làm rỗng phiên và gửi CHECKOUT_OK/LCD/LED/buzzer; Telegram tùy cấu hình. Hóa đơn giữ 15 giây hoặc đến khi chọn Hoàn tất.
 5. Gạt thêm nấc 6 để minh họa EPC lạ: toàn bộ giỏ không được thanh toán. Bỏ thẻ lạ, chọn Làm lại, Place Basket lần nữa.
 
 Các nút chọn giữ trạng thái đến khi nhấn lại hoặc reset ESP32; sau một đơn, lấy hàng được mô phỏng bằng cách bỏ chọn các thẻ. Mất mạng/reconnect yêu cầu đặt lại khay. Đổi BULK/LEGACY hoặc hard reset trên Operations làm tăng epoch và yêu cầu xác nhận chế độ mới.
+
+Cập nhật firmware và Node-RED cùng phiên bản có `inventory_check`. Nếu quá 2,5 giây không nhận được kiểm tra giỏ hợp lệ, lần kiểm tra timer/điều khiển tiếp theo hủy phiên và yêu cầu Place Basket lại, dù heartbeat thiết bị vẫn còn. Firmware cũ chỉ gửi hai cycle ban đầu sẽ không đủ điều kiện thanh toán trên phiên bản này. Đây vẫn là mô phỏng UHF bằng DIP switch; cần kiểm tra riêng khi tích hợp đầu đọc/mạch thật.
 
 ## Tài liệu
 

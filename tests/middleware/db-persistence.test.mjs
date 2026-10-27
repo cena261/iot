@@ -19,9 +19,7 @@ async function pollRow(sql,timeoutMs){
 }
 async function checkout(d){
  await d.basket();
- const done=d.client.waitFor(`${d.base}/checkout`,p=>p.status==='SUCCESS',5000);
- await d.confirm();
- return done;
+ return d.pay();
 }
 test('persists a checkout with its items, tag reads, status beat and events',{timeout:60000},async()=>{
  const successBefore=Number(dbQuery("select count(*) from device_events where event='SUCCESS'"));
@@ -43,7 +41,7 @@ test('checkout keeps working while the database is down and the order lands afte
  let stopped=false;
  try{
   docker(['stop','-t','30',db]);stopped=true;
-  // checkout() waits at most 5 s for the MQTT checkout message: it must not wait on the database.
+  // Payment waits at most 6 s from start for MQTT settlement, independently of DB recovery.
   const order=await checkout(d);
   assert.equal(docker(['inspect','-f','{{.State.Running}}',app]),'true');
   docker(['start',db]);stopped=false;

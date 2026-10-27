@@ -124,7 +124,7 @@ function applyInventoryCycle(s,e,registry,catalog,nowIso) {
   if(reason) {
     cleared(next,'NEEDS_ATTENTION');next.attentionReason=reason;
     next.session={...session,sessionId:e.sessionId,epcs:[...e.epcs],unknownEpcs:unknown,readyUntil:reason==='UNKNOWN_EPC'?Date.parse(nowIso)+120000:undefined};accepted(next,e,nowIso);
-    return changed(s,next,reason,{display:feedback('INVENTORY_ERROR','CHECK BASKET','REMOVE / RESCAN','red','error'),alert:{code:reason,severity:'warning',message:'Basket cannot be checked out'}});
+    return changed(s,next,reason,{display:reason==='UNKNOWN_EPC'?feedback('INVENTORY_ERROR','CHECK BASKET','REMOVE / RESCAN','red','error'):feedback('SESSION_EXPIRED','BASKET CHANGED','PLACE BASKET','red','error'),alert:{code:reason,severity:'warning',message:'Basket cannot be checked out'}});
   }
   next.cart=cart();
   for(const epc of [...e.epcs].sort()) {const sku=registry[epc],p=catalog[sku];next.cart.items[sku] ||= {sku,name:p.name,price:p.price,qty:0};next.cart.items[sku].qty++;}

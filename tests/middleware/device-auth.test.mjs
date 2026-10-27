@@ -29,9 +29,7 @@ test('PASS lets a signed checkout through and the auth_result MAC verifies',asyn
  const d=await liveDevice();
  try{
   await d.basket();
-  const done=d.client.waitFor(`${d.base}/checkout`,p=>p.status==='SUCCESS');
-  await d.confirm();
-  assert.equal((await done).total,1995000);
+  assert.equal((await d.pay()).total,1995000);
  }finally{await d.end();}
  await withClient(async client=>{
   const {result}=await authenticate(client);

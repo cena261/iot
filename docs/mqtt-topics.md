@@ -5,6 +5,7 @@ Prefix `smartcheckout/{deviceId}`; chỉ DEVICE_ID cấu hình được cấp st
 | Leaf | Chiều | Retained | Nội dung |
 |---|---|---|---|
 | inventory | ESP → Node-RED | Không | Hai cycle EPC identity |
+| inventory_check | ESP → Node-RED | Không | Tập EPC hiện tại mỗi 1000 ms trong phiên trước khi thanh toán xong |
 | rfid | ESP → Node-RED | Không | UID, chỉ LEGACY |
 | sensor | ESP → Node-RED | Không | Confirm hoặc IR LEGACY |
 | status | ESP → Node-RED | Có | Online live acknowledgement / identity-bound LWT |
@@ -26,6 +27,12 @@ Broker `/request` không còn route. Dashboard gửi qua internal token boundary
 
 Cycle 2 giữ nguyên boot/connection/epoch/session/tập EPC, seq=43, complete=true, sau >=300 ms và trước deadline 5 s phía middleware. Không có BULK IR uplink xen giữa. Mỗi boot seq tăng trong inventory/rfid/sensor. Exact normalized replay no-op; cùng seq khác nội dung conflict; seq thấp stale. Tối đa 16 EPC unique uppercase 24 hex; input tối đa 1536 UTF-8 bytes, MQTT buffer firmware 1024. Session `INV-<8hex boot>-<8hex cycle1 seq>`; uint32 seq/ms; epoch và timestamp safe nonnegative integers. Unknown fields bị từ chối.
 
+`inventory_check` có đúng các trường `schema:1,deviceId,bootId,connectionId,modeEpoch,sessionId,seq,ms,ts,epcs,mac`; không có cycle/complete/source. `seq` là bộ đếm **riêng cho stream kiểm tra**, tăng đơn điệu, độc lập inventory/rfid/sensor. Giữ sessionId của lần Place Basket đang hoạt động. Firmware đọc lại selector ở mỗi cycle ban đầu và mỗi lần kiểm tra; không gửi lại bản chụp đầu tiên. Cycle ban đầu không ổn định yêu cầu Place Basket lại; phiên có thẻ lạ hoặc rỗng vẫn có thể hồi phục qua các check sau.
+
+Node-RED xác thực HMAC và identity/session, chặn retained, replay, seq cũ/xung đột và dữ liệu sai schema/EPC. Check không đổi chỉ cập nhật metadata giám sát trong bộ nhớ: không tăng revision, đổi token, reset payment hay kéo dài hạn giỏ. Tập thẻ đổi thì thay toàn bộ giỏ/tính lại giá từ catalog, hủy payment và yêu cầu xác nhận lại; thẻ lạ khóa toàn giỏ, giỏ rỗng không được trả tiền. Metadata giám sát bị xóa khi phiên kết thúc, reset, đổi mode, offline hoặc restart runtime; không khôi phục giỏ cũ sau reconnect.
+
+Nếu quá **2500 ms** không có check hợp lệ mới, timer/điều khiển tiếp theo hủy phiên với `INVENTORY_STALE`, kể cả status vẫn online. Check replay không làm mới mốc này. Thành công mô phỏng chỉ được chốt sau một check nhận từ thời điểm resolve danh nghĩa (3 giây) trở đi; do nhịp check/tick nên có thể chờ thêm tới lượt kế tiếp. Đây là quan sát định kỳ; thay đổi giữa hai lần đọc được phát hiện ở lần đọc tiếp theo, không phải ngay tức thì. Các check ổn định không được ghi lặp vào DB tag_reads; thay đổi giỏ và hủy payment có event tương ứng.
+
 RFID: deviceId/bootId/connectionId/modeEpoch/seq/ms/ts/uid, UID uppercase 8–14 hex. Sensor thêm type/value; BULK Confirm có sessionId. Online status: deviceId,bootId,connectionId,mode,modeEpoch,online=true,fw,ip,rssi,uptimeS. LWT chỉ deviceId,bootId,connectionId,online=false. Status retained online không unlock; LWT đúng live generation aborts.
 
 Display: type,line1,line2,led,beep,holdMs,bootId,connectionId,modeEpoch,sessionId,revision; success thêm orderId. ASCII text <=16; hold <=10000 ms. BASKET_READY và CHECKOUT_OK phải khớp phiên trước khi render; success không thuộc phiên bị bỏ qua.
@@ -45,7 +52,7 @@ Retained chỉ là projection, không authoritative cart. Xem [quyết định](
 Chi tiết và lý do: [quyết định xác thực thiết bị](decisions/device-auth.md).
 
 - Thiết bị chỉ gửi `auth` cho tới khi nhận `auth_result` PASS hợp lệ, rồi mới gửi `status` và các uplink khác.
-- Mọi `inventory`, `rfid`, `sensor` và `status` online kết thúc bằng trường `"mac":"<64 hex thường>"`, là **trường cuối cùng** của chuỗi JSON. MAC là HMAC-SHA256 bằng khóa phiên, tính trên chính chuỗi đó với `"mac":""`. LWT (`online:false`) không ký.
+- Mọi `inventory`, `inventory_check`, `rfid`, `sensor` và `status` online kết thúc bằng trường `"mac":"<64 hex thường>"`, là **trường cuối cùng** của chuỗi JSON. MAC là HMAC-SHA256 bằng khóa phiên, tính trên chính chuỗi đó với `"mac":""`. LWT (`online:false`) không ký.
 - Node-RED kiểm tra trên chuỗi gốc nhận được; không serialize lại JSON.
 - Lý do từ chối:
   - `bad-mac-format`: có `mac` nhưng không phải 64 hex thường;

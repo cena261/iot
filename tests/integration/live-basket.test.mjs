@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {runtimeHarness,EPCS,UNKNOWN,BOOT,CONNECTION,wires} from '../helpers/bulk-fixtures.mjs';
+import {runtimeHarness,EPCS,UNKNOWN,BOOT,CONNECTION,wires,inventory} from '../helpers/bulk-fixtures.mjs';
 const view=out=>out[2].payload;
 function click(h,action){const out=h.dispatch({tick:true});return h.ui(action,view(out).tokens[action]);}
 function start(h){click(h,'payment_open');click(h,'payment_qr');return click(h,'payment_start');}
@@ -87,4 +87,13 @@ test('stable checks never extend the 120-second basket deadline',t=>{
  t.mock.timers.tick(120000);h.ack();h.dispatch({tick:true});
  assert.equal(h.state().cart.state,'ABORTED');assert.equal(h.state().attentionReason,'SESSION_EXPIRED');
  assert.ok(Date.now()>=deadline);assert.equal(h.g.get('orders'),undefined);
+});
+
+test('an unstable initial pair stops firmware monitoring and cannot be healed by a check',t=>{
+ const h=runtimeHarness(t,{autoChecks:false});h.ack();const epoch=h.state().modeEpoch;
+ h.mqtt('inventory',inventory(1,{modeEpoch:epoch}));t.mock.timers.tick(300);
+ const out=h.mqtt('inventory',inventory(2,{modeEpoch:epoch,epcs:EPCS.slice(1)}));
+ assert.equal(wires(out,'display')[0].payload.type,'SESSION_EXPIRED');
+ check(h,EPCS,1);assert.equal(h.state().cart.state,'NEEDS_ATTENTION');
+ assert.equal(view(h.dispatch({tick:true})).customer.canCheckout,false);
 });
