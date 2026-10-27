@@ -13,6 +13,7 @@ node_modules/
 *credential*
 *secret*
 *token*
+!web/src/components/arc/lib/motion-tokens.ts
 !scripts/secret-scan.sh
 middleware/node-red/data/context/
 middleware/node-red/data/logs/
