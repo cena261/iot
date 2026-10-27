@@ -27,7 +27,7 @@ bool isOneOf(const char *value, const char *const *allowed, size_t count) {
 }
 
 bool isSignedLeaf(const char *leaf) {
-  return strcmp(leaf, "inventory") == 0 || strcmp(leaf, "rfid") == 0 ||
+  return strcmp(leaf, "inventory") == 0 || strcmp(leaf, "inventory_check") == 0 || strcmp(leaf, "rfid") == 0 ||
          strcmp(leaf, "sensor") == 0 || strcmp(leaf, "status") == 0;
 }
 
