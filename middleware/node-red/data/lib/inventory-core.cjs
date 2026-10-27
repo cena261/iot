@@ -26,7 +26,7 @@ function validateEvent(topic, p, allowedDeviceIds = []) {
   if(!allowedDeviceIds.includes(deviceId)) return reject('unknown-device');
   if(!p || p.deviceId!==deviceId) return reject('device-mismatch');
   const common=['deviceId','bootId','connectionId','modeEpoch','seq','ms','ts'];
-  const fields={inventory:[...common,'schema','sessionId','cycle','complete','source','epcs','mac'],rfid:[...common,'uid','mac'],sensor:[...common,'type','value','sessionId','mac'],status:['deviceId','bootId','connectionId','online','mode','modeEpoch','fw','ip','rssi','uptimeS','mac'],auth:['schema','deviceId','bootId','connectionId','ts','nonce','mac']};
+  const fields={inventory:[...common,'schema','sessionId','cycle','complete','source','epcs','mac'],inventory_check:[...common,'schema','sessionId','epcs','mac'],rfid:[...common,'uid','mac'],sensor:[...common,'type','value','sessionId','mac'],status:['deviceId','bootId','connectionId','online','mode','modeEpoch','fw','ip','rssi','uptimeS','mac'],auth:['schema','deviceId','bootId','connectionId','ts','nonce','mac']};
   if(!fields[leaf]) return reject('bad-leaf');
   if(!exact(p,fields[leaf])) return reject('unknown-field');
   // A missing mac is left to the runtime, which answers it as unauthenticated.
@@ -40,13 +40,13 @@ function validateEvent(topic, p, allowedDeviceIds = []) {
     return {ok:true,deviceId,leaf};
   }
   if(!uint(p.modeEpoch) || !uint(p.seq,0xffffffff) || p.seq===0 || !uint(p.ms,0xffffffff) || !uint(p.ts)) return reject('bad-clock');
-  if(leaf==='inventory') {
-    if(p.schema!==1 || p.source!=='wokwi-basket' || !SESSION_ID_PATTERN.test(p.sessionId) || ![1,2].includes(p.cycle) || p.complete!==(p.cycle===2)) return reject('bad-inventory');
+  if(leaf==='inventory'||leaf==='inventory_check') {
+    if(p.schema!==1 || !SESSION_ID_PATTERN.test(p.sessionId) || (leaf==='inventory'&&(p.source!=='wokwi-basket'||![1,2].includes(p.cycle)||p.complete!==(p.cycle===2)))) return reject('bad-inventory');
     if(!Array.isArray(p.epcs)) return reject('bad-epcs');
     if(p.epcs.length>16) return reject('too-many-epcs');
     if(p.epcs.some(e=>typeof e!=='string'||!EPC_PATTERN.test(e))) return reject('bad-epc');
     if(new Set(p.epcs).size!==p.epcs.length) return reject('duplicate-epc');
-    if(p.cycle===1 && p.sessionId!==`INV-${p.bootId}-${p.seq.toString(16).toUpperCase().padStart(8,'0')}`) return reject('bad-session-sequence');
+    if(leaf==='inventory'&&p.cycle===1 && p.sessionId!==`INV-${p.bootId}-${p.seq.toString(16).toUpperCase().padStart(8,'0')}`) return reject('bad-session-sequence');
     if(p.sessionId.split('-')[1]!==p.bootId) return reject('bad-session-boot');
   } else if(leaf==='rfid') {
     if(typeof p.uid!=='string'||!/^[0-9A-F]{8,14}$/.test(p.uid)) return reject('bad-uid');
@@ -123,15 +123,34 @@ function applyInventoryCycle(s,e,registry,catalog,nowIso) {
   if(!reason&&unknown.length) reason='UNKNOWN_EPC';
   if(reason) {
     cleared(next,'NEEDS_ATTENTION');next.attentionReason=reason;
-    next.session={sessionId:e.sessionId,epcs:[...e.epcs],unknownEpcs:unknown};accepted(next,e,nowIso);
+    next.session={...session,sessionId:e.sessionId,epcs:[...e.epcs],unknownEpcs:unknown,readyUntil:reason==='UNKNOWN_EPC'?Date.parse(nowIso)+120000:undefined};accepted(next,e,nowIso);
     return changed(s,next,reason,{display:feedback('INVENTORY_ERROR','CHECK BASKET','REMOVE / RESCAN','red','error'),alert:{code:reason,severity:'warning',message:'Basket cannot be checked out'}});
   }
   next.cart=cart();
   for(const epc of [...e.epcs].sort()) {const sku=registry[epc],p=catalog[sku];next.cart.items[sku] ||= {sku,name:p.name,price:p.price,qty:0};next.cart.items[sku].qty++;}
-  next.cart.state=e.epcs.length?'READY_TO_PAY':'IDLE';next.session=e.epcs.length?{...session,epcs:[...e.epcs].sort(),readySeq:e.seq,readyUntil:Date.parse(nowIso)+120000}:null;
+  next.cart.state=e.epcs.length?'READY_TO_PAY':'IDLE';next.session={...session,epcs:[...e.epcs].sort(),readySeq:e.seq,readyUntil:Date.parse(nowIso)+120000};
   accepted(next,e,nowIso);
   const total=Object.values(next.cart.items).reduce((a,i)=>a+i.qty*i.price,0);
   return changed(s,next,e.epcs.length?'READY_TO_PAY':'EMPTY_BASKET',{display:e.epcs.length?feedback('BASKET_READY',`TOTAL ${total}`,'CHECK SCREEN'):feedback('EMPTY_BASKET','EMPTY BASKET','SELECT TAGS')});
+}
+function applyInventoryCheck(s,e,registry,catalog,nowIso) {
+  if(s.mode!=='BULK'||!s.online||!s.acknowledged||e.bootId!==s.bootId||e.connectionId!==s.connectionId||e.modeEpoch!==s.modeEpoch||e.sessionId!==s.session?.sessionId||!['READY_TO_PAY','NEEDS_ATTENTION','IDLE'].includes(s.cart.state)||!(s.session.readyUntil>Date.parse(nowIso))) return unchanged(s,'INACTIVE_CHECK');
+  const epcs=[...e.epcs].sort(),signature=epcs.join(',');
+  if(signature===[...(s.session.epcs||[])].sort().join(',')) return unchanged(s,'INVENTORY_CHECKED');
+  const next=copy(s),session={...s.session,signature,epcs,unknownEpcs:epcs.filter(epc=>!Object.hasOwn(registry,epc)||!Object.hasOwn(catalog,registry[epc]))};
+  cleared(next);next.session=session;next.updatedAt=nowIso;
+  if(session.unknownEpcs.length) {
+    next.cart.state='NEEDS_ATTENTION';next.attentionReason='UNKNOWN_EPC';
+    return changed(s,next,'BASKET_CHANGED',{display:feedback('INVENTORY_ERROR','CHECK BASKET','REMOVE / RESCAN','red','error'),alert:{code:'UNKNOWN_EPC',severity:'warning',message:'Basket contains an unknown item'}});
+  }
+  for(const epc of epcs){const sku=registry[epc],p=catalog[sku];next.cart.items[sku]||={sku,name:p.name,price:p.price,qty:0};next.cart.items[sku].qty++;}
+  next.cart.state=epcs.length?'READY_TO_PAY':'IDLE';next.cart.updatedAt=nowIso;
+  const total=Object.values(next.cart.items).reduce((sum,i)=>sum+i.qty*i.price,0);
+  return changed(s,next,'BASKET_CHANGED',{display:epcs.length?feedback('BASKET_READY',`TOTAL ${total}`,'CHECK SCREEN'):feedback('EMPTY_BASKET','EMPTY BASKET','ADD ITEMS')});
+}
+function abortStaleInventory(s,nowIso) {
+  const next=copy(s);cleared(next,'ABORTED');next.attentionReason='INVENTORY_STALE';next.updatedAt=nowIso;
+  return changed(s,next,'INVENTORY_STALE',{display:feedback('SESSION_EXPIRED','CHECK READER','PLACE BASKET','red','error'),alert:{code:'INVENTORY_STALE',severity:'warning',message:'Basket checks stopped; place the basket again'}});
 }
 function applyLegacyScanToState(s,e,products,nowIso,limits={}) {
   if(s.mode!=='LEGACY') return unchanged(s,'INACTIVE_SOURCE');
@@ -155,7 +174,7 @@ function abortDisconnectedSession(s,nowIso) {
 }
 function expireDeviceState(s,nowIso,limits={}) {
   const now=Date.parse(nowIso),state=s.cart.state;
-  const expired=state==='STABILIZING'&&s.session&&now>=s.session.stabilizeBy || state==='READY_TO_PAY'&&s.session&&now>=s.session.readyUntil || state==='SCANNING'&&s.cart.updatedAt&&now-Date.parse(s.cart.updatedAt)>=(limits.idleMs||300000);
+  const expired=state==='STABILIZING'&&s.session&&now>=s.session.stabilizeBy || ['READY_TO_PAY','NEEDS_ATTENTION','IDLE'].includes(state)&&s.session?.readyUntil&&now>=s.session.readyUntil || state==='SCANNING'&&s.cart.updatedAt&&now-Date.parse(s.cart.updatedAt)>=(limits.idleMs||300000);
   if(!expired) return unchanged(s,'NOOP');
   const next=copy(s);cleared(next,'ABORTED');next.attentionReason='SESSION_EXPIRED';next.updatedAt=nowIso;
   return changed(s,next,'SESSION_EXPIRED',{display:feedback('SESSION_EXPIRED','SESSION EXPIRED','PLACE BASKET','red','error'),alert:{code:'SESSION_EXPIRED',severity:'info',message:'Session expired'}});
@@ -189,4 +208,4 @@ function applyDeviceCheckout(s,p,orderId,nowIso) {
 function deviceCartView(deviceId,s,nowIso) {return {...require('./checkout-core.cjs').cartView(deviceId,s.cart,nowIso),schema:1,revision:s.revision,mode:s.mode,modeEpoch:s.modeEpoch,bootId:s.bootId,connectionId:s.connectionId,sessionId:s.session?.sessionId||null,canCheckout:canCheckout(s,nowIso)};}
 function canCheckout(s,nowIso) {return s.online&&s.acknowledged&&Object.keys(s.cart.items).length>0&&(s.mode==='BULK'?s.cart.state==='READY_TO_PAY'&&s.session?.readyUntil>Date.parse(nowIso):s.cart.state==='SCANNING'&&s.legacyExpiresAt>Date.parse(nowIso));}
 function deviceSessionView(deviceId,s,nowIso) {return {schema:1,deviceId,revision:s.revision,modeEpoch:s.modeEpoch,mode:s.mode,bootId:s.bootId,connectionId:s.connectionId,sessionId:s.session?.sessionId||null,state:s.cart.state,acknowledged:s.acknowledged,attentionReason:s.attentionReason,updatedAt:nowIso,epcs:s.session?.epcs||[],unknownEpcs:s.session?.unknownEpcs||[]};}
-module.exports={MAX_EVENT_BYTES,EPC_PATTERN,SESSION_ID_PATTERN,COMMAND_ID_PATTERN,INGESTION_MODES,INVENTORY_STATES,parseEventPayload,validateEvent,validateInternalAction,emptyDeviceState,acknowledgeDeviceStatus,setIngestionMode,classifyDeviceEvent,applyInventoryCycle,applyLegacyScanToState,restartCustomerSession,hardResetDeviceState,abortDisconnectedSession,expireDeviceState,applyDeviceCheckout,deviceCartView,deviceSessionView,canCheckout};
+module.exports={MAX_EVENT_BYTES,EPC_PATTERN,SESSION_ID_PATTERN,COMMAND_ID_PATTERN,INGESTION_MODES,INVENTORY_STATES,parseEventPayload,validateEvent,validateInternalAction,emptyDeviceState,acknowledgeDeviceStatus,setIngestionMode,classifyDeviceEvent,applyInventoryCycle,applyInventoryCheck,abortStaleInventory,applyLegacyScanToState,restartCustomerSession,hardResetDeviceState,abortDisconnectedSession,expireDeviceState,applyDeviceCheckout,deviceCartView,deviceSessionView,canCheckout};

@@ -37,13 +37,15 @@ function createRuntime(options={}) {
   } catch { /* Fail closed; no partial catalog is ever used. */ }
   let initialized=false,ready=false,brokerConnected=false,bootstrapped=false,started=Date.now(),floors={},tokens=new Map(),activeBundle=null;
   const lastSeen={},statusDiagnostics={};
+  const basketChecks=new Map();
+  const basketKey=s=>[s.bootId,s.connectionId,s.modeEpoch,s.session?.sessionId].join('|');
   const persist=options.persist||{order(){},tagReads(){},statusBeat(){},deviceEvent(){}};
   const lastUptime={}; // deviceId -> {bootId, connectionId, uptimeS}
   const authOptions=options.auth||{};
   if(typeof authOptions.secretHex!=='string'||!/^[0-9a-f]{64}$/.test(authOptions.secretHex)||!authOptions.registry) throw new Error('auth secret required');
   const secretHex=authOptions.secretHex,deviceRegistry=authOptions.registry;
   const authSessions=new Map(),seenNonces=new Map(),failSentAt=new Map(); // sessions live in memory: a restart forces re-auth
-  const SIGNED_LEAVES=['inventory','rfid','sensor'],SESSION_TTL_S=86400,FAIL_REPLY_GAP_MS=5000;
+  const SIGNED_LEAVES=['inventory','inventory_check','rfid','sensor'],SESSION_TTL_S=86400,FAIL_REPLY_GAP_MS=5000;
   const holdMs=15000;
   const limits={idleMs:Math.min(86400,Math.max(30,Number(process.env.CART_IDLE_TIMEOUT_S)||300))*1000};
   const tokenTtl=120000;
@@ -154,6 +156,7 @@ function createRuntime(options={}) {
     const operations={firmware:statusDiagnostics[s.deviceId]?.fw||null,modeAcknowledged:s.acknowledged,tagCount:s.session?.epcs?.length||0,expiresAt:s.session?.readyUntil?new Date(s.session.readyUntil).toISOString():null,lastSeen:lastSeen[s.deviceId]?new Date(lastSeen[s.deviceId]).toISOString():null,health:{MQTT:brokerConnected?'Connected':'Offline',Catalog:catalogReady?'Ready':'Unavailable',Device:s.online?'Online':'Offline'},...core.deviceSessionView(s.deviceId,s,now),state,domainState:s.cart.state,online:s.online,ready:catalogReady&&ready,canCheckout:view.canCheckout,revision:s.revision,items:view.items,total:view.total,totalQty:view.totalQty,revenue:core.revenueToday(orders,now),orders:orders.slice(0,10),alerts:(g.get('bulkAlerts')||[]).filter(a=>a.deviceId===s.deviceId).slice(0,10),history:(g.get('history','memory')||{})[s.deviceId]||[],lastAcceptedSeq:s.lastAcceptedEvent?.seq||null,readyUntil:s.session?.readyUntil||null};
     operations.nextSimulationOutcome=s.nextSimulationOutcome||'success';
     customer.connected=ready&&s.online&&s.acknowledged;
+    operations.lastInventoryCheckAt=basketChecks.get(s.deviceId)?.checkedAt||null;
     const payload={customer,operations,tokens:issued};
     activeBundle={key:currentKey,until:reuse?activeBundle.until:Date.now()+tokenTtl,payload};return payload;
   }
@@ -185,6 +188,10 @@ function createRuntime(options={}) {
       }
       if(!commitTransition(latest,t)) return false;
       states=latest;g.set('deviceStates',latest);activeBundle=null;
+      if(t.state.mode==='BULK'&&t.state.online&&t.state.acknowledged&&t.state.session?.readyUntil) {
+        const key=basketKey(t.state);
+        if(basketChecks.get(t.state.deviceId)?.key!==key)basketChecks.set(t.state.deviceId,{key,checkedAt:Date.parse(now),seq:0,fingerprint:null});
+      }else basketChecks.delete(t.state.deviceId);
       const s=t.state;mqtt.push(...projections(s,now));
       if(t.display) {
         const previousSession=t.previousSession||null;
@@ -231,6 +238,12 @@ function createRuntime(options={}) {
       }
     }
     if(ready) for(const deviceId of allowed) {const s=states[deviceId],t=core.expireDeviceState(s,now,limits);t.previousSession=s.session?.sessionId||null;if(t.baseRevision!==undefined&&apply(t)) expiredNow.add(deviceId);}
+    if(ready&&(msg.tick===true||msg.actionInput===true))for(const deviceId of allowed){
+      const s=states[deviceId],watch=basketChecks.get(deviceId);
+      if(watch&&watch.key===basketKey(s)&&Date.parse(now)-watch.checkedAt>2500){
+        const t=core.abortStaleInventory(s,now);t.previousSession=s.session?.sessionId||null;apply(t);
+      }
+    }
     if(msg.brokerState) {
       const connected=msg.brokerState.fill==='green';
       if(connected&&!brokerConnected) {started=Date.now();activeBundle=null;}
@@ -274,7 +287,15 @@ function createRuntime(options={}) {
             }
             t=core.acknowledgeDeviceStatus(s,p,{retained:msg.retain===true&&p.online!==false},now);
             if(p.online===true&&t.result==='MODE_MISMATCH') mqtt.push(...projections(s,now),wire(deviceId,'command',{cmd:'ping'}));
-          } else if((['inventory','rfid'].includes(leaf)||leaf==='sensor')&&s.receipt&&s.successUntil>Date.parse(now)) logs.push(log(deviceId,'BASKET_BLOCKED',{reason:'receipt-visible'}));
+          } else if((['inventory','inventory_check','rfid'].includes(leaf)||leaf==='sensor')&&s.receipt&&s.successUntil>Date.parse(now)) logs.push(log(deviceId,'BASKET_BLOCKED',{reason:'receipt-visible'}));
+          else if(leaf==='inventory_check') {
+            const watch=basketChecks.get(deviceId),fingerprint=JSON.stringify(Object.fromEntries(Object.keys(p).sort().map(k=>[k,k==='epcs'?[...p[k]].sort():p[k]])));
+            if(!watch||watch.key!==basketKey(s)||p.seq<=watch.seq)logs.push(log(deviceId,'CHECK_REJECTED',{reason:!watch?'inactive':p.seq===watch.seq&&fingerprint===watch.fingerprint?'replay':'stale-or-conflicting'}));
+            else {
+              t=core.applyInventoryCheck(s,p,registry,catalog,now);
+              if(['INVENTORY_CHECKED','BASKET_CHANGED'].includes(t.result))basketChecks.set(deviceId,{key:watch.key,checkedAt:Date.parse(now),seq:p.seq,fingerprint});
+            }
+          }
           else if(leaf==='inventory') t=core.applyInventoryCycle(s,p,registry,catalog,now);
           else if(leaf==='rfid') {t=core.applyLegacyScanToState(s,p,products,now,limits);if(t.baseRevision!==undefined){delete t.state.tagDeadline;t.state.payment=null;}}
           else if(leaf==='sensor'&&p.type==='button') {
@@ -300,7 +321,7 @@ function createRuntime(options={}) {
             if(t.baseRevision!==undefined) {
               // Only committed cycles are persisted; replays and stale cycles never reach the database.
               if(apply(t)&&leaf==='inventory') persist.tagReads({deviceId,sessionId:p.sessionId,cycle:p.cycle,ts:p.ts,epcs:p.epcs.map(epc=>({epc,known:Object.hasOwn(registry,epc)}))},now);
-            } else if(!['PING','REPLAY','NOOP'].includes(t.result)) logs.push(log(deviceId,'REJECTED',{reason:t.result}));
+            } else if(!['PING','REPLAY','NOOP','INVENTORY_CHECKED'].includes(t.result)) logs.push(log(deviceId,'REJECTED',{reason:t.result}));
           }
         }
       }
@@ -347,7 +368,10 @@ function createRuntime(options={}) {
         if(s.receipt&&s.successUntil<=Date.parse(now)) {apply(paymentAction(s,'payment_finish'));continue;}
         if(!ready||!catalogReady) continue;
         const result=payment.advancePayment(s,now);
-        if(result.settle) settle(s,result.payment);
+        if(result.settle) {
+          const checked=basketChecks.get(deviceId);
+          if(s.mode!=='BULK'||checked?.key===basketKey(s)&&checked.checkedAt>=result.payment.resolveAt)settle(s,result.payment);
+        }
         else if(result.baseRevision!==undefined) apply(result);
       }
     }

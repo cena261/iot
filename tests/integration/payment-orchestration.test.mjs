@@ -12,14 +12,14 @@ test('physical Confirm opens payment selection and cannot create an order',t=>{
  assert.equal(h.g.get('orders'),undefined);assert.equal(h.g.get('orderSeq'),undefined);
  click(h,'payment_card');h.mqtt('sensor',press);assert.equal(h.state().payment.phase,'PREPARED','replayed Confirm cannot start payment');
 });
-test('QR and card settlement emits one order after three seconds, never at selection',t=>{
+test('QR and card settlement emits one order after three seconds and a fresh basket check, never at selection',t=>{
  for(const method of ['qr','card']){
   // Use one harness per node:test timer context; finish one complete session before the next.
   const h=runtimeHarness(t);h.ack();let out=h.basket();
   assert.equal(view(out).tokens.checkout,undefined);
   out=start(h,method);assert.equal(h.g.get('orders'),undefined);assert.equal(view(out).customer.payment.phase,'PENDING');
   t.mock.timers.tick(2999);out=h.dispatch({tick:true});assert.equal(out[1],null);
-  t.mock.timers.tick(1);out=h.dispatch({tick:true});assert.equal(out[1].length,1);
+  t.mock.timers.tick(1);h.check();out=h.dispatch({tick:true});assert.equal(out[1].length,1);
   assert.equal(view(out).customer.state,'SUCCESS');assert.equal(view(out).customer.receipt.total,1995000);
   assert.equal(view(out).customer.receipt.payment.method,method);
   assert.equal(h.g.get('orders').length,1);assert.equal(h.g.get('orderSeq').n,1);

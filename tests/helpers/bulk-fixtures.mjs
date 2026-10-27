@@ -21,8 +21,8 @@ export function action(s,type,extra={}) {const p={action:type,commandId:'COMMAND
 export function legacy() {const s=acknowledged();const changed=core.setIngestionMode(s,action(s,'set_mode'),NOW).state;return core.acknowledgeDeviceStatus(changed,status({mode:'LEGACY',modeEpoch:changed.modeEpoch}),{},NOW).state;}
 export function rfid(s,overrides={}) {return {deviceId:s.deviceId,bootId:s.bootId,connectionId:s.connectionId,modeEpoch:s.modeEpoch,seq:1,ms:1000,ts:1791712800,uid:'A1B2C3D4',...overrides};}
 export function context(seed={}) {const values=new Map(Object.entries(structuredClone(seed)));return {get(key,store){return values.get(store?`${store}:${key}`:key)},set(key,value,store){values.set(store?`${store}:${key}`:key,value)},values};}
-export function runtimeHarness(t,{seed={},deviceIds=[DEVICE],bootstrap=true,...options}={}) {
- t.mock.timers.enable({apis:['Date'],now:Date.parse(NOW)});
+export function runtimeHarness(t,{seed={},deviceIds=[DEVICE],bootstrap=true,autoChecks=true,...options}={}) {
+ t.mock.timers.enable({apis:['Date','setInterval'],now:Date.parse(NOW)});
  const g=context(seed),runtime=orchestration.createRuntime({deviceIds,auth:{secretHex:TEST_SECRET,registry:{isDisabled:()=>false,touch(){}}},...options});
  const dispatch=m=>runtime.dispatch(m,g);
  const raw=(leaf,text,retain=false)=>dispatch({topic:`smartcheckout/${DEVICE}/${leaf}`,payload:text,retain});
@@ -40,12 +40,16 @@ export function runtimeHarness(t,{seed={},deviceIds=[DEVICE],bootstrap=true,...o
  };
  const mqtt=(leaf,payload,retain=false,{unsigned=false}={})=>{
   if(typeof payload==='string') return raw(leaf,payload,retain);
-  const signed=!unsigned&&(['inventory','rfid','sensor'].includes(leaf)||leaf==='status'&&payload.online===true);
+  const signed=!unsigned&&(['inventory','inventory_check','rfid','sensor'].includes(leaf)||leaf==='status'&&payload.online===true);
   const key=signed&&sessionFor(payload);
   return raw(leaf,key?signPayload(key,payload):JSON.stringify(payload),retain);
  };
  dispatch({tick:true});let bootOutput=null;if(bootstrap){dispatch({brokerState:{fill:'green'}});t.mock.timers.tick(2001);bootOutput=dispatch({tick:true});}
- return {g,dispatch,mqtt,bootstrap:bootOutput,state:()=>g.get('deviceStates')[DEVICE],ack(){const s=this.state();return mqtt('status',status({mode:s.mode,modeEpoch:s.modeEpoch,uptimeS:Math.floor((Date.now()-Date.parse(NOW))/1000)}));},basket(epcs=EPCS,startSeq=1){const s=this.state(),sessionId=`INV-${BOOT}-${startSeq.toString(16).toUpperCase().padStart(8,'0')}`;mqtt('inventory',inventory(1,{epcs,modeEpoch:s.modeEpoch,seq:startSeq,sessionId}));t.mock.timers.tick(300);return mqtt('inventory',inventory(2,{epcs,modeEpoch:s.modeEpoch,seq:startSeq+1,sessionId}));},ui(type,token){return dispatch({actionInput:true,payload:{action:type,token}});}};
+ let selected=EPCS,checkSeq=0;
+ const harness={g,dispatch,mqtt,bootstrap:bootOutput,state:()=>g.get('deviceStates')[DEVICE],ack(){const s=this.state();return mqtt('status',status({mode:s.mode,modeEpoch:s.modeEpoch,uptimeS:Math.floor((Date.now()-Date.parse(NOW))/1000)}));},basket(epcs=EPCS,startSeq=1){selected=epcs;const s=this.state(),sessionId=`INV-${BOOT}-${startSeq.toString(16).toUpperCase().padStart(8,'0')}`;mqtt('inventory',inventory(1,{epcs,modeEpoch:s.modeEpoch,seq:startSeq,sessionId}));t.mock.timers.tick(300);return mqtt('inventory',inventory(2,{epcs,modeEpoch:s.modeEpoch,seq:startSeq+1,sessionId}));},ui(type,token){return dispatch({actionInput:true,payload:{action:type,token}});}};
+ harness.check=()=>{const s=harness.state();return mqtt('inventory_check',{schema:1,deviceId:DEVICE,bootId:s.bootId,connectionId:s.connectionId,modeEpoch:s.modeEpoch,sessionId:s.session?.sessionId,seq:++checkSeq,ms:checkSeq*1000,ts:Math.floor(Date.now()/1000),epcs:selected});};
+ if(autoChecks)setInterval(()=>{const s=harness.state();if(s.mode==='BULK'&&s.online&&s.acknowledged&&s.session?.readyUntil>Date.now())harness.check();},1000);
+ return harness;
 }
 export function wires(out,leaf) {return (out[0]||[]).filter(m=>m.topic.endsWith('/'+leaf)).map(m=>({...m,payload:JSON.parse(m.payload)}));}
 export function settlePayment(h,t,method='qr') {
