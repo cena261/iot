@@ -45,6 +45,8 @@ class MqttLink {
   void setSession(const char *session) { strlcpy(sessionId_, session, sizeof(sessionId_)); }
   bool publishInventory(const char *session, uint8_t cycle, const char *const *epcs,
                         size_t count, uint32_t sequence, uint32_t inputMs);
+  bool publishInventoryCheck(const char *session,const char *const *epcs,size_t count,
+                             uint32_t sequence,uint32_t inputMs);
   void loop();
 
   bool publishRfid(const char *uid, uint32_t sequence, uint32_t inputMs);

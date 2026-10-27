@@ -13,6 +13,7 @@
 #include "config.h"
 #include "mqtt_link.h"
 #include "checkout_guidance.h"
+#include "inventory_monitor.h"
 
 namespace {
 constexpr uint8_t RFID_SS_PIN = AppConfig::RFID_SS_PIN;
@@ -58,12 +59,13 @@ const char *captured[6] = {};
 size_t capturedCount = 0;
 char inventorySession[32] = {};
 CheckoutGuidance guidance;
+InventoryMonitor inventoryMonitor{AppConfig::INVENTORY_CHECK_INTERVAL_MS};
 bool cyclePending = false;
 uint32_t cycleDueAt = 0;
 uint64_t capturedEpoch = 0;
 uint64_t lastDisplayRevision = 0;
 void cancelInventory() {
-  cyclePending = false; inventorySession[0] = 0; guidance.resetBasket();
+  cyclePending = false; inventorySession[0] = 0; guidance.resetBasket();inventoryMonitor.stop();
   responsePending = false; mqttLink.setSession("");
 }
 void resetMqttGeneration() {cancelInventory();lastDisplayRevision=0;}
@@ -177,14 +179,15 @@ void handleMqttDisplay(const DisplayMessage &message) {
         (!inventorySession[0] || strcmp(message.sessionId,inventorySession)))) return;
     lastDisplayRevision=message.revision;
     guidance.receive(message.type,message.sessionId,message.line1,message.line2,millis());
+    inventoryMonitor.onDisplay(message.type);
     if (strcmp(message.type,"BASKET_READY") == 0) {
       mqttLink.setSession(guidance.session);
     } else if (strcmp(message.type,"CHECKOUT_OK") == 0 ||
-               strcmp(message.type,"INVENTORY_ERROR") == 0 ||
-               strcmp(message.type,"EMPTY_BASKET") == 0 ||
                strcmp(message.type,"SESSION_EXPIRED") == 0 ||
                strcmp(message.type,"CART_CLEARED") == 0) {
       inventorySession[0] = 0; mqttLink.setSession("");
+    } else if(strcmp(message.type,"INVENTORY_ERROR")==0||strcmp(message.type,"EMPTY_BASKET")==0) {
+      mqttLink.setSession(""); // keep monitoring to recover unknown/empty baskets
     }
     // The cycle-1 acknowledgement cannot satisfy the cycle-2 watchdog.
     if (strcmp(message.type,"INVENTORY_START") == 0) return;
@@ -417,7 +420,7 @@ void startInventorySession() {
   if(sequence==0) return;
   snprintf(inventorySession,sizeof(inventorySession),"INV-%s-%08lX",mqttLink.bootId(),static_cast<unsigned long>(sequence));
   capturedCount=0;
-  for(size_t i=0;i<6;++i) if(selected[i]) captured[capturedCount++]=BASKET_EPCS[i];
+  capturedCount=InventoryMonitor::sample(selected,BASKET_EPCS,6,captured);
   capturedEpoch=mqttLink.epoch();
   if(!mqttLink.publishInventory(inventorySession,1,captured,capturedCount,sequence,millis())) {
     cancelInventory();rejectOffline("BASKET");return;
@@ -429,14 +432,26 @@ void startInventorySession() {
 void updateInventorySession() {
   if(!cyclePending || static_cast<int32_t>(millis()-cycleDueAt)<0) return;
   cyclePending=false;
+  capturedCount=InventoryMonitor::sample(selected,BASKET_EPCS,6,captured);
   uint32_t sequence=nextInputSequence();
   if(sequence==0) {cancelInventory();return;}
   if(!mqttLink.synchronized() || capturedEpoch!=mqttLink.epoch() || sequence==0 ||
      !mqttLink.publishInventory(inventorySession,2,captured,capturedCount,sequence,millis())) {
     cancelInventory();rejectOffline("BASKET");return;
   }
-  inputSequence=sequence;expectResponse("inventory");
+  inputSequence=sequence;expectResponse("inventory");inventoryMonitor.begin(millis());
   Serial.printf("TX|inventory|session=%s|conn=%s|cycle=2|count=%u|seq=%lu|ms=%lu|\r\n",inventorySession,mqttLink.connectionId(),unsigned(capturedCount),static_cast<unsigned long>(sequence),static_cast<unsigned long>(millis()));
+}
+void updateBasketChecks() {
+  if(!inventoryMonitor.due(millis()))return;
+  const uint32_t checkSeq=inventoryMonitor.nextSequence();if(!checkSeq)return;
+  const char *current[6];const size_t count=InventoryMonitor::sample(selected,BASKET_EPCS,6,current);
+  if(!mqttLink.synchronized()||!mqttLink.bulk()||!inventorySession[0]||
+     !mqttLink.publishInventoryCheck(inventorySession,current,count,checkSeq,millis())) {
+    cancelInventory();rejectOffline("BASKET CHECK");return;
+  }
+  inventoryMonitor.published(millis());
+  Serial.printf("TX|inventory_check|session=%s|count=%u|seq=%lu|ms=%lu|\r\n",inventorySession,unsigned(count),static_cast<unsigned long>(checkSeq),static_cast<unsigned long>(millis()));
 }
 }  // namespace
 
@@ -471,6 +486,7 @@ void loop() {
   updateResponseTimer();
   readSelectors();
   updateInventorySession();
+  updateBasketChecks();
   readRfid();
   int irValue = 0;
   if (readIrChange(irValue)) {

@@ -379,6 +379,16 @@ void MqttLink::publishStatus() {
   }
 }
 
+bool MqttLink::publishInventoryCheck(const char *session,const char *const *epcs,size_t count,
+                                    uint32_t sequence,uint32_t inputMs) {
+  if(!synchronized()||!bulk())return false;
+  char payload[1024];
+  if(!InventoryCodec::buildCheck(payload,sizeof(payload),AppConfig::DEVICE_ID_VALUE,
+      bootId_,connectionId_,modeEpoch_,session,epcs,count,sequence,inputMs,
+      static_cast<uint32_t>(time(nullptr))))return false;
+  return publishJson("inventory_check",payload,false);
+}
+
 bool MqttLink::dropForTest() {
   if (millis() - connectedAt_ < AppConfig::RECONNECT_COMMAND_GUARD_MS) {
     return false;

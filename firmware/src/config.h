@@ -53,6 +53,7 @@ constexpr uint8_t IR_SENSOR_PIN = 13;
 // GPIO15 is avoided: in Wokwi it stays driven low after setup, even with a pull-up.
 constexpr uint8_t TAG_SELECTOR_PINS[] = {32, 33, 25, 26, 27, 14};
 constexpr uint32_t INVENTORY_CYCLE_GAP_MS = 300;
+constexpr uint32_t INVENTORY_CHECK_INTERVAL_MS = 1000;
 
 constexpr uint16_t MQTT_PORT = 8883;
 constexpr uint16_t MQTT_BUFFER_SIZE = 1024;
