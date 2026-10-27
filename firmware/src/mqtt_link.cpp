@@ -125,6 +125,11 @@ void MqttLink::loop() {
 
 // Wi-Fi association and SNTP. A wrong clock makes the TLS handshake fail, so
 // MQTT is only attempted once the time is plausible.
+void MqttLink::requestTime() {
+  lastNtpRequestAt_ = millis();
+  configTime(7 * 3600, 0, "pool.ntp.org", "time.google.com", "time.cloudflare.com");
+}
+
 void MqttLink::serviceWifiAndTime() {
   if (WiFi.status() != WL_CONNECTED) {
     if (wifiReady_) {
@@ -149,13 +154,17 @@ void MqttLink::serviceWifiAndTime() {
   if (!wifiReady_) {
     wifiReady_ = true;
     Serial.printf("WIFI_OK|ip=%s|\r\n", WiFi.localIP().toString().c_str());
-    configTime(7 * 3600, 0, "pool.ntp.org");
+    requestTime();
   }
 
   if (!timeReady_ && time(nullptr) > MIN_VALID_EPOCH) {
     timeReady_ = true;
     Serial.println("NTP_OK|");
     nextAttemptAt_ = millis();
+  } else if (!timeReady_ && millis() - lastNtpRequestAt_ >= NTP_RETRY_MS) {
+    // A lost first SNTP packet would otherwise keep the device offline for minutes.
+    Serial.println("NTP_WAIT|");
+    requestTime();
   }
 }
 

@@ -49,6 +49,7 @@ Các nút chọn giữ trạng thái đến khi nhấn lại hoặc reset ESP32;
 
 ## Tài liệu
 
+- [Hướng dẫn chạy cho thành viên mới clone repo](docs/teammate-quickstart.md)
 - [Quyết định và hợp đồng chuẩn](docs/decisions/uniqlo-wokwi-bulk-checkout.md)
 - [Kiến trúc](docs/architecture.md) · [MQTT](docs/mqtt-topics.md) · [Node-RED](docs/node-red-flow.md)
 - [Nối dây](docs/wiring.md) · [Dashboard](docs/dashboard.md) · [Telegram](docs/extras-telegram.md)
