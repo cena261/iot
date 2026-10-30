@@ -35,7 +35,7 @@ bash -lc '. scripts/load-env.sh && .venv/bin/pio run -d firmware -e esp32dev'
 
 Khởi động một Node-RED instance bằng `./scripts/middleware.sh up`. Mở [trang khách hàng](http://127.0.0.1:1880/dashboard/checkout) hoặc [trang vận hành](http://127.0.0.1:1880/dashboard/operations), đăng nhập Basic Auth bằng tài khoản Dashboard đã cấu hình. Wokwi dùng [firmware/diagram.json](firmware/diagram.json) và [firmware/wokwi.toml](firmware/wokwi.toml).
 
-Sau khi triển khai, người dùng đã yêu cầu tạo và chạy test. Bộ mới gồm unit, integration, MQTT/Node-RED và Chromium thật trong Docker riêng; xem [báo cáo QA](plans/261010-0752-uniqlo-wokwi-bulk-checkout/reports/qa-261011-system-tests.md). Chưa chạy Wokwi CLI hoặc đo độ trễ firmware qua HiveMQ. Không chạy runner E2E cũ để điều khiển bulk: `/request` trên broker đã bị loại bỏ, UID legacy cần correlation mới.
+Đã xác nhận ESP32 trong Wokwi VS Code xác thực qua HiveMQ TLS (`AUTH_OK`), đồng bộ BULK và gửi heartbeat Online tới Node-RED. Kiểm tra này chưa thay thế nghiệm thu mạch UHF thật hoặc đo độ trễ toàn bộ luồng thanh toán qua cloud. Bộ kiểm thử gồm unit, integration, preview Node-RED/MQTT và Chromium; hướng dẫn chạy, kết quả và các giới hạn có trong [tài liệu bàn giao và demo nghiệm thu](docs/huong-dan-demo-va-ban-giao.md). Runner E2E legacy không dùng để điều khiển bulk; bộ assert lịch sử hiện thiếu fixture `sample-serial.log`.
 
 Chạy test bằng `npm ci`, `npx playwright install chromium`, `docker build -t n18-node-red:local middleware/node-red`, rồi `npm test`. Cần Docker đang chạy, trình biên dịch C++ và ArduinoJson trong PlatformIO libdeps sau lần compile firmware. `npm run test:coverage` kiểm tra coverage với ngưỡng 80%. Test system tạo broker, tài khoản Dashboard và context tạm, không đọc `.env` hay gửi Telegram thật.
 
@@ -54,6 +54,7 @@ Cập nhật firmware và Node-RED cùng phiên bản có `inventory_check`. N�
 ## Tài liệu
 
 - [Hướng dẫn chạy cho thành viên mới clone repo](docs/teammate-quickstart.md)
+- [Bàn giao thay đổi, cách chạy và 14 kịch bản demo cho giảng viên](docs/huong-dan-demo-va-ban-giao.md)
 - [Quyết định và hợp đồng chuẩn](docs/decisions/uniqlo-wokwi-bulk-checkout.md)
 - [Kiến trúc](docs/architecture.md) · [MQTT](docs/mqtt-topics.md) · [Node-RED](docs/node-red-flow.md)
 - [Nối dây](docs/wiring.md) · [Dashboard](docs/dashboard.md) · [Telegram](docs/extras-telegram.md)
