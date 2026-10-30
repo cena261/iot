@@ -494,4 +494,6 @@ void loop() {
     else if(mqttLink.synchronized()) publishIrChange(irValue);
   }
   if (readConfirmPress()) publishConfirm();
+  // Yield between scans so Wokwi can advance idle time instead of busy-spinning.
+  delay(10);
 }
