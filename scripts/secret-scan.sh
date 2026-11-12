@@ -35,7 +35,7 @@ grep_index() {
 is_scanned_key() {
   case "$1" in
     *_PASS | *_HASH | *_SECRET | *_TOKEN) return 0 ;;
-    HIVEMQ_HOST | DASHBOARD_USER | TELEGRAM_CHAT_ID) return 0 ;;
+    HIVEMQ_HOST | DASHBOARD_USER | TELEGRAM_CHAT_ID | NEON_DATABASE_URL) return 0 ;;
   esac
   return 1
 }

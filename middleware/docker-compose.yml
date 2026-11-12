@@ -25,8 +25,10 @@ services:
       DEVICE_ID: ${DEVICE_ID:-checkout01}
       # Abandoned-cart rule (R6): idle seconds before a SCANNING cart is cleared.
       CART_IDLE_TIMEOUT_S: ${CART_IDLE_TIMEOUT_S:-300}
-      # Telegram receipt (main branch only); empty means the receipt step is skipped.
+      # Telegram receipt; empty means the receipt step is skipped.
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+      # Neon PostgreSQL; empty means products.json and the Node-RED context only.
+      NEON_DATABASE_URL: ${NEON_DATABASE_URL:-}
       TZ: Asia/Ho_Chi_Minh
     restart: "no"

@@ -64,6 +64,12 @@ module.exports = {
   },
   functionGlobalContext: {
     checkoutCore: require('./lib/checkout-core.cjs'),
+    // Neon PostgreSQL (Product DB, orders, event log). Without NEON_DATABASE_URL
+    // the store is disabled and the flows use products.json and context only.
+    neon: require('./lib/neon-store.cjs').createStore({
+      url: process.env.NEON_DATABASE_URL,
+      outboxPath: '/data/outbox/neon-outbox.jsonl',
+    }),
   },
   functionExternalModules: false,
   editorTheme: {

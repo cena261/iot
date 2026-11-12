@@ -16,6 +16,7 @@ node_modules/
 !scripts/secret-scan.sh
 middleware/node-red/data/context/
 middleware/node-red/data/logs/
+middleware/node-red/data/outbox/
 middleware/node-red/data/node_modules/
 middleware/node-red/data/.config.*.json
 middleware/node-red/data/*.backup
