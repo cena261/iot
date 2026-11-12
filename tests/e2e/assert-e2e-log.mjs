@@ -5,9 +5,17 @@ import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 export const LATENCY_CEILING_MS = 4000;
-// Displays that answer a scan; TAG_TIMEOUT, CART_CLEARED, etc. never do.
-const SCAN_REPLY_TYPES = new Set(['PRODUCT_ADDED', 'DUPLICATE', 'UNKNOWN_ITEM']);
-const REQUIRED_ALERTS = ['DUPLICATE_SCAN', 'UNKNOWN_UID', 'TAG_TIMEOUT', 'EMPTY_CART'];
+// Displays that answer a scan. CART_CLEARED answers one only for the manager
+// card; TAG_TIMEOUT, ITEM_REMOVED, EMPTY_CART, etc. never do.
+const SCAN_REPLY_TYPES = new Set(['PRODUCT_ADDED', 'DUPLICATE', 'UNKNOWN_ITEM', 'VOUCHER_APPLIED', 'VOUCHER_REJECTED']);
+const MANAGER_LINE = 'MANAGER CLEAR';
+const REQUIRED_ALERTS = ['DUPLICATE_SCAN', 'UNKNOWN_UID', 'MANAGER_CLEAR', 'TAG_TIMEOUT', 'EMPTY_CART'];
+// Outcomes that only the voucher, the "-1" request and the held Confirm produce.
+const REQUIRED_DISPLAYS = ['VOUCHER_APPLIED', 'ITEM_REMOVED'];
+
+function isScanReply(type, line1) {
+  return SCAN_REPLY_TYPES.has(type) || (type === 'CART_CLEARED' && line1 === MANAGER_LINE);
+}
 const DEVICE_EVENTS = new Set(['rfid', 'sensor']);
 
 function leafOf(topic) {
@@ -39,8 +47,8 @@ export function parseSerial(text) {
   for (const m of text.matchAll(/TX\|rfid\|uid=([0-9A-F]+)\|seq=(\d+)\|ms=(\d+)\|/g)) {
     events.push({ at: m.index, kind: 'rfid', ms: Number(m[3]) });
   }
-  for (const m of text.matchAll(/RX\|display\|type=([A-Z_]+)\|line1=[^|]*\|line2=[^|]*\|ms=(\d+)\|/g)) {
-    events.push({ at: m.index, kind: 'display', type: m[1], ms: Number(m[2]) });
+  for (const m of text.matchAll(/RX\|display\|type=([A-Z_]+)\|line1=([^|]*)\|line2=[^|]*\|ms=(\d+)\|/g)) {
+    events.push({ at: m.index, kind: 'display', type: m[1], line1: m[2], ms: Number(m[3]) });
   }
   for (const m of text.matchAll(/MQTT_OK\|reconnects=(\d+)\|/g)) {
     events.push({ at: m.index, kind: 'mqtt-ok', reconnects: Number(m[1]) });
@@ -82,16 +90,25 @@ export function assertE2e(capture, serialText) {
   if (checkouts.length !== 1) {
     failures.push(`checkout-count=${checkouts.length}`);
   } else {
+    // Guide cart (30,000 VND) with the 10% voucher: 27,000 VND.
     const order = checkouts[0].payload;
     const skus = new Set((order.items || []).map((item) => item.sku));
-    if (order.total !== 30000 || order.totalQty !== 3 || order.itemCount !== 3 || skus.size !== 3 || order.status !== 'SUCCESS') {
-      failures.push(`checkout-content total=${order.total} totalQty=${order.totalQty} itemCount=${order.itemCount} skus=${skus.size}`);
+    if (order.subtotal !== 30000 || order.discount !== 3000 || order.voucherCode !== 'GIAM10' || order.total !== 27000
+      || order.totalQty !== 3 || order.itemCount !== 3 || skus.size !== 3 || order.status !== 'SUCCESS') {
+      failures.push(`checkout-content total=${order.total} discount=${order.discount} totalQty=${order.totalQty} itemCount=${order.itemCount} skus=${skus.size}`);
     }
   }
 
   const codes = new Set(onLeaf('alert').map((m) => m.payload.code));
   for (const code of REQUIRED_ALERTS) {
     if (!codes.has(code)) failures.push(`missing-alert=${code}`);
+  }
+  const displayTypes = new Set(onLeaf('display').map((m) => m.payload.type));
+  for (const type of REQUIRED_DISPLAYS) {
+    if (!displayTypes.has(type)) failures.push(`missing-display=${type}`);
+  }
+  if (!onLeaf('sensor').some((m) => m.payload.type === 'button' && m.payload.value === 'clear')) {
+    failures.push('missing-held-confirm');
   }
 
   // A live online status during the run, and the live LWT after the last device
@@ -116,7 +133,7 @@ export function assertE2e(capture, serialText) {
   // device's rfid and of the reply display). B: device round trip (device clock).
   const latencyA = pairScans(
     onLeaf('rfid').map((m) => m.rxMs),
-    onLeaf('display').filter((m) => SCAN_REPLY_TYPES.has(m.payload.type)).map((m) => m.rxMs),
+    onLeaf('display').filter((m) => isScanReply(m.payload.type, m.payload.line1)).map((m) => m.rxMs),
     'A',
     failures,
     { clampAtZero: true },
@@ -126,7 +143,7 @@ export function assertE2e(capture, serialText) {
   const reconnects = Math.max(deviceReconnects, midRunOfflines);
   const latencyB = pairScans(
     serial.filter((e) => e.kind === 'rfid').map((e) => e.ms),
-    serial.filter((e) => e.kind === 'display' && SCAN_REPLY_TYPES.has(e.type)).map((e) => e.ms),
+    serial.filter((e) => e.kind === 'display' && isScanReply(e.type, e.line1)).map((e) => e.ms),
     'B',
     failures,
   );

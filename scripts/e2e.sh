@@ -1,7 +1,7 @@
 #!/bin/bash
 # End-to-end run of the whole system, both directions:
 #   RFID/IR/button (Wokwi ESP32) → HiveMQ → Node-RED → cart/alerts/checkout (app)
-#   app "Clear Cart" request → Node-RED → HiveMQ → ESP32 → LCD/LED/buzzer
+#   app "-1" remove request → Node-RED → HiveMQ → ESP32 → LCD/LED/buzzer
 # Usage: scripts/e2e.sh [--tag NAME] [--runs N]
 #   Without --tag, output goes to evidence/tmp/tmp-<timestamp>-*; a named tag
 #   writes evidence/<tag>-run<k>-mqtt.jsonl, -serial.log and <tag>-lcd-checkout.png.
@@ -42,8 +42,7 @@ if [ "$out_dir" = "evidence" ] && ls "evidence/$tag"-* >/dev/null 2>&1; then
 fi
 
 device_id="${DEVICE_ID:-checkout01}"
-budget_file="docs/decisions/connectivity-spike.md"
-scenario="tests/w08-e2e.test.yaml"
+scenario="tests/e2e.test.yaml"
 mqtt_opts=(-h "$HIVEMQ_HOST" -p "${HIVEMQ_PORT:-8883}" --cafile certs/isrgrootx1.pem
   -u "$HIVEMQ_TESTER_USER" -P "$HIVEMQ_TESTER_PASS")
 capture_pid=""
@@ -66,28 +65,9 @@ fail() {
   exit 1
 }
 
-# Appends a row to the Wokwi run log and lowers WOKWI_MINUTES_LEFT by the
-# wall-clock minutes the run took (rounded up).
+# Prints one result line per run (Wokwi CI minutes are limited: 50 per month).
 record_run() {
-  local run="$1" seconds="$2" result="$3"
-  python3 - "$budget_file" "$scenario" "$tag" "$run" "$seconds" "$result" <<'PY' ||
-import datetime, math, os, re, sys
-path, scenario, tag, run, seconds, result = sys.argv[1:]
-text = open(path, encoding='utf-8').read()
-minutes = math.ceil(int(seconds) / 60)
-text = re.sub(r'^WOKWI_MINUTES_LEFT=(\d+)$',
-              lambda m: f'WOKWI_MINUTES_LEFT={max(0, int(m.group(1)) - minutes)}', text, count=1, flags=re.M)
-head, marker, log = text.partition('## Nhật ký chạy Wokwi CLI')
-lines = log.split('\n')
-last = max(i for i, line in enumerate(lines) if line.startswith('| 20'))
-row = f'| {datetime.date.today().isoformat()} | hiện tại | `{scenario}` (`scripts/e2e.sh`, tag `{tag}`, lần {run}) | khoảng {seconds} s | {result} |'
-lines.insert(last + 1, row)
-tmp = path + '.tmp'
-with open(tmp, 'w', encoding='utf-8') as handle:
-    handle.write(head + marker + '\n'.join(lines))
-os.replace(tmp, path)
-PY
-    printf 'E2E_WARN|stage=budget-log|run=%s\n' "$run"
+  printf 'E2E_RUN|run=%s|seconds=%s|result=%s\n' "$1" "$2" "$3"
 }
 
 # Waits up to 15 s for a helper to print its ready line.
@@ -109,15 +89,11 @@ SYS_STATUS="$sys_status" SELF="$NODE_RED_INSTANCE" node -e '
   process.exit(s && s.online === true && s.instance === process.env.SELF ? 0 : 1);
 ' || fail foreign-middleware 'retained sys status is not this instance online'
 ./scripts/mqtt-smoke.sh >/dev/null || fail mqtt
-# A short abandoned-cart timeout (used for a week-7 screenshot) would clear the
+# A short abandoned-cart timeout would clear the
 # cart in the middle of the scenario.
 idle_s="$(docker exec n18-node-red sh -c 'echo "${CART_IDLE_TIMEOUT_S:-300}"' 2>/dev/null || true)"
 [[ "$idle_s" =~ ^[0-9]+$ ]] && [ "$idle_s" -ge 120 ] ||
   fail middleware-config "CART_IDLE_TIMEOUT_S=${idle_s:-unknown}|hint=./scripts/middleware.sh down && ./scripts/middleware.sh up"
-minutes_left="$(grep -E '^WOKWI_MINUTES_LEFT=[0-9]+$' "$budget_file" | head -n 1 | cut -d= -f2 || true)"
-if [ -z "$minutes_left" ] || [ "$minutes_left" -lt $((runs * 3)) ]; then
-  fail wokwi-budget "left=${minutes_left:-unknown}|need=$((runs * 3))"
-fi
 
 lwt_line="\"topic\":\"smartcheckout/$device_id/status\",\"retain\":false,\"payload\":{\"deviceId\":\"$device_id\",\"online\":false}"
 
@@ -133,9 +109,9 @@ for run in $(seq 1 "$runs"); do
   node --env-file=.env tests/e2e/capture-mqtt.mjs "$capture" 900 > "$capture_out" 2>&1 &
   capture_pid=$!
   wait_ready "$capture_out" CAPTURE_READY || fail capture "run=$run|log=$capture_out"
-  node --env-file=.env tests/e2e/remote-clear-after-checkout.mjs 600 > "$remote_out" 2>&1 &
+  node --env-file=.env tests/e2e/remote-remove-after-checkout.mjs 600 > "$remote_out" 2>&1 &
   helper_pid=$!
-  wait_ready "$remote_out" REMOTE_CLEAR_READY || fail remote-helper "run=$run|log=$remote_out"
+  wait_ready "$remote_out" REMOTE_REMOVE_READY || fail remote-helper "run=$run|log=$remote_out"
 
   started=$(date +%s)
   scenario_ok=1
