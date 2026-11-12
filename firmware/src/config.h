@@ -51,5 +51,5 @@ constexpr const char *MQTT_USER_VALUE = MQTT_USER;
 constexpr const char *MQTT_PASS_VALUE = MQTT_PASS;
 constexpr const char *DEVICE_ID_VALUE =
     DEVICE_ID[0] == '\0' ? "checkout01" : DEVICE_ID;
-constexpr const char *FW_VERSION = "w07";
+constexpr const char *FW_VERSION = "final";
 }  // namespace AppConfig

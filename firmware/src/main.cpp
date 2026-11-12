@@ -1,4 +1,4 @@
-// Smart Checkout edge device (week 5): reads RFID, the Confirm button and the
+// Smart Checkout edge device: reads RFID, the Confirm button and the
 // IR input, publishes them over MQTT, and renders what the Node-RED middleware
 // sends back on `display`. Product lookup, cart, duplicate filtering and
 // checkout live in the middleware.
@@ -23,6 +23,8 @@ constexpr uint8_t BUZZER_CHANNEL = AppConfig::BUZZER_CHANNEL;
 constexpr uint8_t CONFIRM_BUTTON_PIN = AppConfig::CONFIRM_BUTTON_PIN;
 constexpr uint8_t IR_SENSOR_PIN = AppConfig::IR_SENSOR_PIN;
 constexpr uint32_t BUTTON_DEBOUNCE_MS = 50;
+// Holding Confirm this long clears the cart instead of checking out.
+constexpr uint32_t CONFIRM_HOLD_MS = 1500;
 constexpr uint32_t OFFLINE_FEEDBACK_MS = 900;
 // The LCD text may hold for up to 10 s, but the LED only flashes, as in week 3.
 constexpr uint32_t REMOTE_LED_MAX_MS = 1000;
@@ -212,12 +214,17 @@ void normalizeUid(const MFRC522::Uid &rawUid, char *destination,
   destination[output] = '\0';
 }
 
-// Debounced Confirm button: one event per press-and-release cycle.
-bool readConfirmPress() {
+enum class ConfirmAction { None, Checkout, Clear };
+
+// Debounced Confirm button: a short press-and-release checks out; holding it
+// for 1.5 s clears the cart as soon as the time is reached, and the release
+// that follows is ignored.
+ConfirmAction readConfirmButton() {
   static bool rawState = HIGH;
   static bool stableState = HIGH;
   static bool pressArmed = false;
   static uint32_t changedAt = 0;
+  static uint32_t pressedAt = 0;
   const bool currentState = digitalRead(CONFIRM_BUTTON_PIN);
   if (currentState != rawState) {
     rawState = currentState;
@@ -227,16 +234,21 @@ bool readConfirmPress() {
     stableState = rawState;
     if (stableState == LOW) {
       pressArmed = true;
+      pressedAt = millis();
     } else if (pressArmed) {
       pressArmed = false;
-      return true;
+      return ConfirmAction::Checkout;
     }
   }
-  return false;
+  if (pressArmed && stableState == LOW && millis() - pressedAt >= CONFIRM_HOLD_MS) {
+    pressArmed = false;
+    return ConfirmAction::Clear;
+  }
+  return ConfirmAction::None;
 }
 
-// Debounced IR input (a push button stands in for the IR sensor, see
-// docs/decisions/connectivity-spike.md). Reports both edges.
+// Debounced IR input (a push button stands in for the IR sensor, because
+// Wokwi has no IR break-beam part). Reports both edges.
 bool readIrChange(int &value) {
   static bool rawState = HIGH;
   static bool stableState = HIGH;
@@ -264,17 +276,18 @@ void publishIrChange(int value) {
                 static_cast<unsigned long>(inputMs));
 }
 
-void publishConfirm() {
+// value is "confirm" (checkout) or "clear" (Confirm held down).
+void publishButton(const char *value) {
   const uint32_t inputMs = millis();
   const uint32_t sequence = inputSequence + 1;
-  if (!mqttLink.publishSensor("button", "confirm", sequence, inputMs)) {
-    rejectOffline("CONFIRM");
+  if (!mqttLink.publishSensor("button", value, sequence, inputMs)) {
+    rejectOffline(strcmp(value, "clear") == 0 ? "CLEAR" : "CONFIRM");
     return;
   }
   inputSequence = sequence;
   expectResponse("button");
   Serial.printf(
-      "TX|sensor|type=button|value=confirm|seq=%lu|ms=%lu|\n",
+      "TX|sensor|type=button|value=%s|seq=%lu|ms=%lu|\n", value,
       static_cast<unsigned long>(sequence),
       static_cast<unsigned long>(inputMs));
 }
@@ -331,5 +344,10 @@ void loop() {
   readRfid();
   int irValue = 0;
   if (readIrChange(irValue)) publishIrChange(irValue);
-  if (readConfirmPress()) publishConfirm();
+  const ConfirmAction confirm = readConfirmButton();
+  if (confirm == ConfirmAction::Checkout) publishButton("confirm");
+  if (confirm == ConfirmAction::Clear) publishButton("clear");
+  // Yield between polls: a busy loop makes the Wokwi simulation run far slower
+  // than real time, and the broker then drops the device for missed keepalives.
+  delay(10);
 }

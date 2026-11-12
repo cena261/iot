@@ -269,7 +269,7 @@ void MqttLink::receive(char *topic, byte *payload, unsigned int length) {
     static const char *const TYPES[] = {
         "READY",       "PRODUCT_ADDED", "UNKNOWN_ITEM", "DUPLICATE",
         "EMPTY_CART",  "CHECKOUT_OK",   "CART_CLEARED", "TAG_TIMEOUT",
-        "INFO",
+        "INFO",        "ITEM_REMOVED",  "VOUCHER_APPLIED", "VOUCHER_REJECTED",
     };
     static const char *const LEDS[] = {"green", "red", "off"};
     static const char *const BEEPS[] = {"ok", "error", "none"};
