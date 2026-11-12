@@ -1,6 +1,6 @@
 # Hướng dẫn cài đặt – Smart Checkout
 
-Làm lần lượt từng mục. Mỗi mục kết thúc bằng dòng **Kiểm tra thành công**: nếu chưa đạt thì chưa sang mục sau. Các tuần sau sẽ bổ sung thêm mục (Node-RED, dashboard…).
+Làm lần lượt từng mục. Mỗi mục kết thúc bằng dòng **Kiểm tra thành công**: nếu chưa đạt thì chưa sang mục sau. Mục 9 (Neon) và mục 10 (Telegram) là tùy chọn: bỏ qua thì hệ thống chạy bằng `products.json` và không gửi hóa đơn.
 
 > Quy tắc bảo mật chung: không bao giờ dán mật khẩu, token hay nội dung file `.env` vào chat, issue, báo cáo hoặc ảnh chụp màn hình.
 
@@ -8,14 +8,16 @@ Làm lần lượt từng mục. Mỗi mục kết thúc bằng dòng **Kiểm t
 
 1. Cài [Homebrew](https://brew.sh), sau đó `brew install git`.
 2. Python 3.9 trở lên: `python3 --version`.
-3. [Docker Desktop](https://www.docker.com/products/docker-desktop/) (dùng từ tuần 5 để chạy Node-RED).
-4. VS Code với hai extension **PlatformIO IDE** và **Wokwi Simulator**.
-5. Clone repo, tạo môi trường Python và cài hook kiểm tra bí mật:
+3. Node.js 22 trở lên: `node --version` (chạy test và `npm run db:setup`).
+4. [Docker Desktop](https://www.docker.com/products/docker-desktop/) để chạy Node-RED.
+5. VS Code với hai extension **PlatformIO IDE** và **Wokwi Simulator**.
+6. Clone repo, tạo môi trường Python, cài package Node và cài hook kiểm tra bí mật:
 
    ```bash
    git clone https://github.com/cena261/iot.git && cd iot
    python3 -m venv .venv
    .venv/bin/python -m pip install platformio==6.2.0
+   npm install
    ./scripts/install-hooks.sh
    ```
 
@@ -32,7 +34,7 @@ Làm lần lượt từng mục. Mỗi mục kết thúc bằng dòng **Kiểm t
    security add-generic-password -a "$(id -un)" -s WOKWI_CLI_TOKEN -w
    ```
 
-5. Xem hạn mức phút CI mỗi tháng trong trang dashboard/billing của Wokwi và ghi lại (nhóm dùng số này để chia ngân sách chạy test trong `docs/decisions/connectivity-spike.md`).
+5. Xem hạn mức phút CI mỗi tháng trong trang dashboard/billing của Wokwi. Tài khoản miễn phí có khoảng 50 phút mỗi tháng; một lần `./scripts/e2e.sh` mất khoảng 80 giây, nên chạy E2E có chủ đích.
 
 **Kiểm tra thành công:** `./scripts/wokwi.sh --short-version` in `0.27.1` và `security find-generic-password -a "$(id -un)" -s WOKWI_CLI_TOKEN >/dev/null && echo TOKEN_OK` in `TOKEN_OK` (lệnh này không in token). Chạy thử scenario thật sau khi xong mục 7.
 
@@ -64,7 +66,7 @@ Làm lần lượt từng mục. Mỗi mục kết thúc bằng dòng **Kiểm t
 ## 4. File `.env`
 
 1. `cp .env.example .env`
-2. Điền giá trị: `HIVEMQ_HOST` (host ở mục 3, không có `https://` hay cổng), các cặp `HIVEMQ_*_USER` / `HIVEMQ_*_PASS`. Giá trị chỉ dùng `A-Z a-z 0-9 _ - . @ :`, không dấu cách, không `$`, `"`, `` ` `` hay `\`.
+2. Điền giá trị: `HIVEMQ_HOST` (host ở mục 3, không có `https://` hay cổng), các cặp `HIVEMQ_*_USER` / `HIVEMQ_*_PASS`. Giá trị chỉ dùng `A-Z a-z 0-9 _ - . @ :`, không dấu cách, không `$`, `"`, `` ` `` hay `\`. Ngoại lệ duy nhất là `NEON_DATABASE_URL` (mục 9): một URL đầy đủ, vẫn không được có dấu cách, `$`, dấu nháy hay `\`.
 3. `.env` đã nằm trong `.gitignore`. Không commit, không gửi qua chat.
 4. Chạy kiểm tra bí mật:
 
@@ -87,11 +89,11 @@ Làm lần lượt từng mục. Mỗi mục kết thúc bằng dòng **Kiểm t
 
 ## 6. Chỉ một máy chạy middleware
 
-Cả học kỳ chỉ **một máy (máy demo)** chạy Node-RED kết nối vào cluster HiveMQ chung. Máy khác chỉ được chạy Node-RED khi máy demo đã tắt Node-RED; nếu hai máy cùng chạy sẽ xử lý trùng sự kiện và tranh client id. Từ tuần 5, `scripts/middleware.sh` sẽ từ chối khởi động khi phát hiện một instance khác đang online.
+Chỉ **một máy (máy demo)** chạy Node-RED kết nối vào cluster HiveMQ chung. Máy khác chỉ được chạy Node-RED khi máy demo đã tắt Node-RED; nếu hai máy cùng chạy sẽ xử lý trùng sự kiện và tranh client id. `scripts/middleware.sh` từ chối khởi động khi phát hiện một instance khác đang online.
 
-**Kiểm tra thành công:** cả nhóm thống nhất một máy demo duy nhất và ghi tên máy đó vào báo cáo tuần của tuần demo.
+**Kiểm tra thành công:** cả nhóm thống nhất một máy demo duy nhất; tên ngắn của máy đó là giá trị `NODE_RED_INSTANCE` ở mục 7.
 
-## 7. Node-RED (tuần 5)
+## 7. Node-RED
 
 Node-RED chạy trong Docker, chỉ trên máy demo (xem mục 6). Editor bắt buộc đăng nhập.
 
@@ -116,7 +118,7 @@ Node-RED chạy trong Docker, chỉ trên máy demo (xem mục 6). Editor bắt 
 
 **Kiểm tra thành công:** `./scripts/middleware.sh status` báo container đang chạy, và `./scripts/middleware.sh logs` có dòng `Connected to broker`.
 
-## 8. Dashboard (tuần 6)
+## 8. Dashboard
 
 Dashboard ở <http://127.0.0.1:1880/dashboard> có tài khoản đăng nhập **riêng**, khác tài khoản admin của editor Node-RED.
 
@@ -144,23 +146,36 @@ Dashboard ở <http://127.0.0.1:1880/dashboard> có tài khoản đăng nhập *
 
 **Kiểm tra thành công:** mở <http://127.0.0.1:1880/dashboard> thì trình duyệt hỏi mật khẩu, và `npm run test:dashboard` in `# fail 0`.
 
-## 9. Xử lý sự cố
+## 9. Neon PostgreSQL (tùy chọn)
 
-| Hiện tượng | Cách xử lý |
-|---|---|
-| `mosquitto_sub` hoặc ESP32 không kết nối được, mạng trường chặn cổng 8883 | Dùng hotspot điện thoại |
-| Wokwi CLI báo lỗi đóng kết nối `1006` | Chạy lại đúng 1 lần; lặp lại thì báo nhóm |
-| `MQTT_FAIL|rc=5` (không được phép) | Kiểm tra username/mật khẩu trong `.env` khớp credential trên HiveMQ và credential có quyền Publish and Subscribe |
-| `MQTT_FAIL|rc=-2` sau `NTP_OK` | Kiểm tra host, cổng 8883 và chứng chỉ gốc; không được chuyển sang `setInsecure()` |
-| Cluster HiveMQ bị xóa | Tạo lại cluster và 3 credential theo mục 3, cập nhật `.env` |
-| Hết phút CI Wokwi | Dùng simulator trong VS Code để demo thủ công + test Node, và bằng chứng xanh gần nhất (xem `docs/decisions/connectivity-spike.md`) |
-| `ENV_INVALID|key=<KEY>` | Giá trị của khóa đó chứa ký tự không cho phép; sửa theo mục 4 |
+Neon lưu Product DB, đơn hàng và log sự kiện của thiết bị demo trong schema `checkout` (`db/schema.sql`). Lý do và cách Node-RED dùng Neon: [`node-red-flow.md`](node-red-flow.md) mục Product DB và mục Neon PostgreSQL. Bỏ trống `NEON_DATABASE_URL` là hợp lệ: Node-RED dùng `products.json` và context cục bộ.
 
-**Kiểm tra thành công:** sau khi xử lý, chạy lại lệnh kiểm tra của mục liên quan và thấy đúng dòng OK của mục đó.
+1. Tạo tài khoản tại <https://neon.tech>, tạo một project (gói miễn phí).
+2. Mở **Connection details** của project, chép connection string PostgreSQL (dạng `postgresql://…?sslmode=require`).
+3. Điền dòng `NEON_DATABASE_URL` trong `.env` (đã có sẵn trong `.env.example`), dán connection string ngay sau dấu `=`, không cần dấu nháy:
 
-## 10. Telegram (chỉ nhánh `main`)
+   ```text
+   NEON_DATABASE_URL=<connection string của Neon>
+   ```
 
-Phần mở rộng ngoài phạm vi workbook: sau mỗi lần thanh toán, Node-RED gửi hóa đơn vào một chat Telegram. Các nhánh `week-*` **không** có phần này.
+4. Tạo bảng và nạp các thẻ từ `products.json`:
+
+   ```bash
+   npm run db:setup
+   ```
+
+   Lần đầu lệnh in `DB_SETUP_OK|seeded=<số thẻ>|`; chạy lại in `seeded=0` vì thẻ đã có không bị ghi đè. Nếu một thẻ trong Neon khác loại với `products.json` (ví dụ đổi sản phẩm thành voucher), lệnh in thêm `DB_SETUP_KIND_MISMATCH|uid=…|` để sửa tay. Lỗi chỉ in mã lỗi (`DB_SETUP_FAILED|reason=…|`), không in URL.
+5. Nạp lại middleware: `./scripts/middleware.sh down && ./scripts/middleware.sh up`.
+
+**Kiểm tra thành công:** `npm run test:db` in `# fail 0`, và `middleware/node-red/data/logs/events.jsonl` có dòng `"event":"PRODUCTS_LOADED"` với `"source":"neon"`.
+
+**Sửa giá hoặc tắt một thẻ.** Dùng SQL Editor của Neon, ví dụ `UPDATE checkout.products SET price_vnd = 11000, updated_at = now() WHERE sku = 'SP001';` hoặc `SET active = false` để tắt một thẻ, rồi nạp lại middleware như bước 5. Xem đơn mới nhất: `SELECT order_id, total_vnd, discount_vnd, voucher_code, created_at FROM checkout.orders ORDER BY created_at DESC LIMIT 10;`.
+
+**Bảo mật:** connection string chứa mật khẩu cơ sở dữ liệu. Không commit, không dán vào chat hay ảnh chụp. Nếu lỡ để lộ, đặt lại mật khẩu role trong trang Neon rồi cập nhật `.env`.
+
+## 10. Telegram (tùy chọn)
+
+Sau mỗi lần thanh toán, Node-RED gửi hóa đơn vào một chat Telegram. Cách hoạt động và bảo vệ token: [`node-red-flow.md`](node-red-flow.md) mục Hóa đơn Telegram và lịch sử đơn hàng.
 
 Bỏ trống hai biến `TELEGRAM_*` trong `.env` là hợp lệ — Node-RED sẽ bỏ qua bước gửi, ghi log `RECEIPT_SKIPPED`, và việc thanh toán vẫn chạy bình thường.
 
@@ -184,3 +199,20 @@ Lấy giá trị `"id"` trong khối `"chat"` và dán vào `TELEGRAM_CHAT_ID`. 
 **Kiểm tra thành công:** thanh toán một đơn (bấm Confirm trên Wokwi hoặc nút Thanh toán trên dashboard), hóa đơn hiện trong chat Telegram, và `middleware/node-red/data/logs/events.jsonl` có dòng `"event":"RECEIPT_SENT"` cùng `orderId` của đơn đó.
 
 **Bảo mật:** token chỉ nằm trong `.env`, không bao giờ được commit và không bao giờ xuất hiện trong log. Node-RED dựng URL lúc chạy rồi xóa `msg.url` ngay sau khi gọi, nên log không chứa token. Nếu lỡ để lộ token, gửi `/revoke` cho BotFather rồi tạo token mới.
+
+## 11. Xử lý sự cố
+
+| Hiện tượng | Cách xử lý |
+|---|---|
+| `mosquitto_sub` hoặc ESP32 không kết nối được, mạng trường chặn cổng 8883 | Dùng hotspot điện thoại |
+| Wokwi CLI báo lỗi đóng kết nối `1006` | Chạy lại đúng 1 lần; lặp lại thì báo nhóm |
+| Serial lặp `NTP_WAIT\|`, không tới `NTP_OK\|` | Thiết bị chưa lấy được giờ nên chưa thử TLS; nó tự hỏi lại mỗi 10 s. Kéo dài thì kiểm tra mạng của Wokwi Cloud hoặc chạy lại |
+| `MQTT_DOWN\|rc=5\|` (không được phép) | Kiểm tra username/mật khẩu trong `.env` khớp credential trên HiveMQ và credential có quyền Publish and Subscribe |
+| `MQTT_DOWN\|rc=-2\|` sau `NTP_OK\|` | Kiểm tra host, cổng 8883 và chứng chỉ gốc; không được chuyển sang `setInsecure()` |
+| Cluster HiveMQ bị xóa | Tạo lại cluster và 3 credential theo mục 3, cập nhật `.env` |
+| Hết phút CI Wokwi | Dùng simulator trong VS Code để demo thủ công, chạy các test Node (`npm test`), và dùng minh chứng E2E gần nhất trong `evidence/` |
+| `DB_SETUP_FAILED` hoặc log container có `NEON_RETRY` | Kiểm tra `NEON_DATABASE_URL` và project Neon còn hoạt động; Neon ngủ khi không dùng nên lần gọi đầu có thể chậm. Trong lúc đó Node-RED vẫn chạy bằng `products.json`, đơn và log nằm chờ trong outbox |
+| Log container có `NEON_DEADLETTER` | Một bản ghi bị Neon từ chối vĩnh viễn và được chuyển sang `middleware/node-red/data/outbox/neon-outbox.jsonl.dead` để xem lại |
+| `ENV_INVALID\|key=<KEY>` | Giá trị của khóa đó chứa ký tự không cho phép; sửa theo mục 4 |
+
+**Kiểm tra thành công:** sau khi xử lý, chạy lại lệnh kiểm tra của mục liên quan và thấy đúng dòng OK của mục đó.

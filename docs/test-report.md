@@ -1,79 +1,76 @@
 # Báo cáo kiểm thử – Smart Checkout (đề tài 51)
 
-Ngày chạy: **2026-09-22**, trên nhánh `week-09`. Mọi con số dưới đây lấy trực tiếp từ output của các lệnh test trong cùng lần chạy, không ước lượng.
+Báo cáo kiểm thử của sản phẩm cuối kỳ trên nhánh `main`. Mô tả từng test case (input, xử lý, output mong đợi, bộ test phủ case đó): [`test-cases.md`](test-cases.md).
 
-## 1. Tổng hợp bộ test tự động
+## 1. Các bộ test
 
-| Bộ test | Lệnh | Số case | Kết quả |
-|---|---|---:|---|
-| Unit – logic giỏ hàng, rule, định dạng (`checkout-core.cjs`) | `npm run test:unit` | 26 | `# fail 0` |
-| Black-box middleware qua HiveMQ (thiết bị test `test01`) | `npm run test:middleware` | 15 | `# fail 0` |
-| Đăng nhập dashboard (trang + socket) | `npm run test:dashboard` | 7 | `# fail 0` |
-| Script kiểm tra log E2E (trên dữ liệu mẫu) | `npm run test:e2e-assert` | 9 | `# fail 0` |
-| **Tổng** | | **57** | **0 lỗi** |
+| Bộ test | Lệnh | Phạm vi | Cần gì |
+|---|---|---|---|
+| Unit | `npm run test:unit` | Logic giỏ hàng và rule R1–R9 (`checkout-core.cjs`), outbox và ánh xạ Product DB (`neon-store.cjs`), đối chiếu danh sách `display.type` giữa middleware và firmware | Không cần mạng |
+| Kiểm tra log E2E | `npm run test:e2e-assert` | Script `tests/e2e/assert-e2e-log.mjs` trên dữ liệu mẫu `tests/e2e/fixtures/` | Không cần mạng |
+| DB | `npm run test:db` | Schema, seed không ghi đè, ghi đơn qua outbox và đọc doanh thu trên Neon thật, trong một schema tạm bị xóa sau khi chạy | `NEON_DATABASE_URL` |
+| Black-box middleware | `npm run test:middleware` | Toàn bộ rule qua HiveMQ + Node-RED với thiết bị `test01`, cùng hóa đơn Telegram (hoặc `RECEIPT_SKIPPED` khi chưa cấu hình) | Node-RED đang chạy, credential tester |
+| Đăng nhập dashboard | `npm run test:dashboard` | Trang và socket.io của Dashboard 2.0 | Node-RED đang chạy, `DASHBOARD_USER`/`DASHBOARD_PASS` |
+| Wokwi E2E | `./scripts/e2e.sh [--tag NAME] [--runs N]` | Kịch bản `firmware/tests/e2e.test.yaml`, hai chiều thiết bị ↔ ứng dụng, đo độ trễ | Node-RED đang chạy, Wokwi CLI + token, tốn phút CI Wokwi |
 
-Kiểm thử trên mô phỏng Wokwi (tốn phút CI, chạy riêng):
+`npm test` chạy lần lượt unit, kiểm tra log E2E, DB, black-box middleware và đăng nhập dashboard; nó không chạy Wokwi.
 
-| Scenario | Lệnh | Kết quả |
-|---|---|---|
-| E2E hai chiều, tuần 9 | `./scripts/e2e.sh --tag w09 --runs 1` | `E2E_OK\|tag=w09\|runs=1` |
-| E2E hai chiều, tuần 8 (2 lần liên tiếp) | `./scripts/e2e.sh --tag w08 --runs 2` | `E2E_OK\|tag=w08\|runs=2` |
-| Thiết bị ↔ Node-RED (tuần 5) | `firmware/tests/w05-middleware.test.yaml` | `TEST_FIRMWARE_OK` |
-| Điều khiển từ dashboard (tuần 6, 8) | `firmware/tests/w06-remote.test.yaml` | `TEST_FIRMWARE_OK` |
-| IR hết giờ / không báo sai (tuần 7) | `firmware/tests/w07-tag-timeout.test.yaml`, `firmware/tests/w07-tag-cancel.test.yaml` | `TEST_FIRMWARE_OK` |
-| Middleware tắt (tuần 7) | `firmware/tests/w07-no-response.test.yaml` | `TEST_FIRMWARE_OK` |
+**Kịch bản Wokwi E2E**, theo thứ tự: Coca Cola + Oreo + Oreo quét lại sau 300 ms (quét trùng) + Milk = 30.000 đ; Key Fob (thẻ lạ); voucher NFC `GIAM10` → 27.000 đ; Confirm → `CHECKOUT OK / TOTAL 27,000`. Khách kế tiếp quét Coca Cola, ứng dụng gửi `request remove` (`tests/e2e/remote-remove-after-checkout.mjs`) → `ITEM_REMOVED`; quét Oreo rồi thẻ quản lý → `MANAGER CLEAR`; Confirm trên giỏ rỗng → `EMPTY_CART`; quét Milk rồi giữ Confirm → `CART CLEARED`; cuối cùng nhấn IR mà không quét thẻ → `TAG_TIMEOUT`.
 
-Độ trễ và số lần mất kết nối của từng lần chạy E2E (kể cả lần chạy tuần 9): xem `docs/e2e-results.md`. Số không được chép lại ở đây để tránh lệch. Ngưỡng cho phép là 4000 ms.
+Sau mỗi lần chạy, `assert-e2e-log.mjs` kiểm trên log MQTT và log serial: đúng một tin `checkout` với `subtotal` 30000, `discount` 3000, `voucherCode` `GIAM10`, `total` 27000 và 3 SKU; đủ các cảnh báo `DUPLICATE_SCAN`, `UNKNOWN_UID`, `MANAGER_CLEAR`, `TAG_TIMEOUT`, `EMPTY_CART`; có display `VOUCHER_APPLIED`, `ITEM_REMOVED` và tin giữ Confirm; có trạng thái online live và LWT live sau sự kiện cuối của thiết bị. Nó in:
 
-## 2. Kết quả TC01–TC11
+- `LATENCY_A`: từ lúc laptop nhận tin `rfid` tới lúc nhận `display` trả lời (broker + middleware, đồng hồ laptop).
+- `LATENCY_B`: vòng khứ hồi trên thiết bị, từ lúc quét tới lúc nhận `display` (đồng hồ mô phỏng).
+- `RECONNECTS`: số lần thiết bị mất kết nối broker trong lần chạy.
 
-Mô tả đầy đủ từng case (input, xử lý, output mong đợi): `docs/test-cases.md`.
+Ngưỡng độ trễ cho phép là 4000 ms cho cả hai. Một lần chạy mất khoảng 80 giây thời gian thật; tài khoản Wokwi CI chỉ có khoảng 50 phút mỗi tháng, nên chạy E2E có chủ đích. Chạy với `--tag NAME` thì log được lưu vào `evidence/<NAME>-run<k>-mqtt.jsonl`, `evidence/<NAME>-run<k>-serial.log` và `evidence/<NAME>-lcd-checkout.png`; tag đã có thì runner từ chối ghi đè.
 
-| Mã | Tình huống | Kết quả | Kiểu kiểm chứng | Minh chứng |
-|---|---|---|---|---|
-| TC01 | Quét sản phẩm hợp lệ | Đạt | Tự động | unit + black-box + `evidence/w09-run1-mqtt.jsonl` (`display PRODUCT_ADDED`, `TOTAL 10,000`) |
-| TC02 | Quét thêm sản phẩm, tổng 30.000 đ | Đạt | Tự động | unit + black-box + `evidence/w09-run1-serial.log`, `evidence/w09-lcd-checkout.png` |
-| TC03 | Thẻ lạ `C0FFEE99` | Đạt | Tự động | unit + black-box + `evidence/w09-run1-mqtt.jsonl` (`alert UNKNOWN_UID`) |
-| TC04 | Quét trùng < 2 s và quét lại ≥ 2 s | Đạt | Tự động | unit (3 case) + black-box (2 case) + `evidence/w09-run1-mqtt.jsonl` (`alert DUPLICATE_SCAN`) |
-| TC05 | Thanh toán khi giỏ rỗng | Đạt | Tự động | unit + black-box + `evidence/w09-run1-mqtt.jsonl` (`alert EMPTY_CART`) |
-| TC06 | Thanh toán thành công, sinh mã đơn | Đạt | Tự động | unit + black-box + `evidence/w09-run1-mqtt.jsonl` (`checkout` 30.000 đ, 3 SKU) |
-| TC07 | IR thấy hàng nhưng không đọc được thẻ (và trường hợp quét kịp) | Đạt | Tự động | black-box (4 case) + `evidence/w07-tag-timeout.log`, `evidence/w07-tag-cancel.log`, `evidence/w09-run1-mqtt.jsonl` (`alert TAG_TIMEOUT`) |
-| TC08 | Thiết bị mất kết nối (LWT thật) | Đạt | Tự động | unit (bảng 9 trường hợp) + black-box + `evidence/w09-run1-mqtt.jsonl` (`status online:false` cuối lần chạy) |
-| TC09 | Middleware không phản hồi | Đạt | Tự động | `evidence/w07-no-response.log` (`NO_RESPONSE\|after=rfid\|`) |
-| TC10 | Giỏ bị bỏ dở, tự xóa | Đạt | Thủ công có minh chứng | `evidence/w07-cart-abandoned.png` + unit `findAbandoned` |
-| TC11 | Điều khiển từ dashboard (Thanh toán, Thử còi, Xóa giỏ) | Đạt | Thủ công có minh chứng | `evidence/w08-dashboard.png`, `evidence/w08-dashboard-serial.log` |
+## 2. Kết quả lần chạy cuối
 
-**11/11 case đạt.** TC10 và TC11 cần người thao tác trên dashboard nên được đánh dấu "thủ công có minh chứng"; phần logic bên dưới của chúng vẫn có test tự động.
+| Bộ test | Kết quả |
+|---|---|
+| Unit | 61/61 đạt (`npm run test:unit`, 12/11/2026) |
+| DB | 2/2 đạt trên Neon thật, schema tạm được xóa sau khi chạy (`npm run test:db`) |
+| Black-box middleware | 22 đạt, 1 bỏ qua có chủ đích (ca "Telegram chưa cấu hình" không chạy khi máy đã cấu hình Telegram) (`npm run test:middleware`) |
+| Đăng nhập dashboard | 7/7 đạt (`npm run test:dashboard`) |
+| Kiểm tra log E2E | 11/11 đạt (`npm run test:e2e-assert`) |
+| Wokwi E2E | 2/2 lần chạy liên tiếp đạt (`./scripts/e2e.sh --tag final --runs 2`). Lần 1: LATENCY_A p50 253 ms, max 330 ms; LATENCY_B p50 477 ms, max 543 ms; 91 s. Lần 2: LATENCY_A p50 244 ms, max 376 ms; LATENCY_B p50 483 ms, max 607 ms; 78 s. Cả hai lần 0 lần kết nối lại, mỗi lần tạo đúng một đơn 27.000 đ (tạm tính 30.000 đ, voucher GIAM10 giảm 3.000 đ) trong `checkout.orders`. |
+
+Minh chứng của lần chạy E2E: `evidence/final-run1-mqtt.jsonl`, `evidence/final-run1-serial.log`, `evidence/final-run2-mqtt.jsonl`, `evidence/final-run2-serial.log`, `evidence/final-lcd-checkout.png`.
+
+Hóa đơn Telegram nhận trên điện thoại: `evidence/telegram-receipt.png`.
 
 ## 3. Lỗi đã phát hiện và sửa trong quá trình kiểm thử
 
 | Lỗi | Phát hiện bởi | Cách sửa | Test chặn tái diễn |
 |---|---|---|---|
-| Lệnh hiển thị từ xa xóa mất màn hình của thiết bị (kể cả màn hình thanh toán) | Code review tuần 4 | Màn hình local luôn hủy bộ hẹn giờ của lệnh từ xa | Scenario tuần 5–9 |
-| Một lần thử kết nối có thể làm thiết bị đứng ~165 s | Code review tuần 4 | Đặt timeout TCP 5 s, TLS 10 s, chờ broker 5 s | Scenario tuần 4–9 |
-| Lệnh `reconnect` retained gây kết nối lại vô hạn | Code review tuần 4 | Bỏ qua lệnh đến trong 3 s đầu sau khi kết nối | Firmware + scenario |
-| Socket dashboard nhận kết nối từ website khác nếu trình duyệt đã lưu mật khẩu | Code review tuần 6 | Khôi phục hai lớp chặn mặc định của Dashboard 2.0 trước khi kiểm tra mật khẩu | `npm run test:dashboard` case Origin lạ |
-| Rule IR timeout báo sai khi mạng/mô phỏng chậm | Chạy thật trên Wokwi tuần 7 | Timer Node-RED chờ 10 s (5 s rule + 5 s dự phòng) | Black-box R4 + scenario `w07-tag-cancel` |
-| IR báo sai khi thẻ được đọc **trước** tín hiệu IR, hoặc khi đã thanh toán/xóa giỏ | Code review tuần 7 | Bỏ qua IR nếu vừa đọc thẻ trong 5 s; thanh toán/xóa giỏ/giỏ bỏ dở đều hủy timer | Black-box 4 case R4 |
-| Node-RED không nhận ra thiết bị vừa khởi động lại khi hai lần boot báo cùng `uptimeS` | Review minh chứng E2E tuần 8 | `scanClockRestarted`: reset mốc chống trùng cả khi thiết bị online lại sau offline | Unit `scanClockRestarted` |
-| Script kiểm tra log E2E có thể đánh fail một lần chạy đúng (độ trễ A âm vài ms) | Code review tuần 8 | Chặn dưới ở 0 cho độ trễ A, giữ kiểm tra chặt cho độ trễ B | `npm run test:e2e-assert` |
+| Lệnh hiển thị từ xa xóa mất màn hình của thiết bị (kể cả màn hình thanh toán) | Code review | Màn hình local luôn hủy bộ hẹn giờ của lệnh từ xa | Các scenario Wokwi |
+| Một lần thử kết nối có thể làm thiết bị đứng khoảng 165 s | Code review | Đặt timeout TCP 5 s, TLS 10 s, chờ broker 5 s | Các scenario Wokwi |
+| Lệnh `reconnect` retained gây kết nối lại vô hạn | Code review | Bỏ qua lệnh đến trong 3 s đầu sau khi kết nối | Firmware + scenario |
+| Socket dashboard nhận kết nối từ website khác nếu trình duyệt đã lưu mật khẩu | Code review | Khôi phục hai lớp chặn mặc định của Dashboard 2.0 trước khi kiểm tra mật khẩu | `npm run test:dashboard` |
+| Rule IR timeout báo sai khi mạng/mô phỏng chậm | Chạy thật trên Wokwi | Timer Node-RED chờ 10 s (5 s rule + 5 s dự phòng) | Black-box R4 + scenario `w07-tag-cancel` |
+| IR báo sai khi thẻ được đọc **trước** tín hiệu IR, hoặc khi đã thanh toán/xóa giỏ | Code review | Bỏ qua IR nếu vừa đọc thẻ trong 5 s; thanh toán/xóa giỏ/giỏ bỏ dở đều hủy timer | Black-box 4 case R4 |
+| Node-RED không nhận ra thiết bị vừa khởi động lại khi hai lần boot báo cùng `uptimeS` | Review minh chứng E2E | `scanClockRestarted`: reset mốc chống trùng cả khi thiết bị online lại sau offline | Unit `scanClockRestarted` |
+| Script kiểm tra log E2E có thể đánh fail một lần chạy đúng (độ trễ A âm vài ms) | Code review | Chặn dưới ở 0 cho độ trễ A, giữ kiểm tra chặt cho độ trễ B | `npm run test:e2e-assert` |
+| Wokwi chạy chậm hơn thời gian thực khoảng 10 lần, broker ngắt thiết bị giữa kịch bản | Chạy thật trên Wokwi | `loop()` nhường 10 ms mỗi vòng | Wokwi E2E (`RECONNECTS`) |
+| Mất gói SNTP đầu tiên giữ thiết bị không có giờ, không kết nối được TLS | Chạy thật trên Wokwi | Hỏi ba server SNTP, hỏi lại mỗi 10 s (`NTP_WAIT\|`) | Mọi scenario Wokwi chờ `MQTT_OK` |
 
 ## 4. Giới hạn đã biết
 
-- **Mô phỏng, không phải phần cứng thật.** Kết quả không chứng minh độ tin cậy RF ngoài đời; UID không phải cơ chế xác thực an toàn và `CHECKOUT_CONFIRMED` không phải ủy quyền thanh toán.
-- **Wokwi Cloud chạy nhanh chậm khác nhau** (đo được từ 1× đến 5× thời gian thực). Vì keepalive MQTT tính theo thời gian mô phỏng, thiết bị đứng yên lâu có thể bị broker ngắt; các scenario được thiết kế để không phụ thuộc vào khoảng chờ dài. Trên phần cứng thật không có hiện tượng này.
-- **`LATENCY_B` đo bằng đồng hồ mô phỏng** nên có thể nhỏ hơn thời gian thật; `LATENCY_A` đo bằng đồng hồ thật của laptop.
+- **Mô phỏng, không phải phần cứng thật.** Kết quả không chứng minh độ tin cậy RF ngoài đời; UID không phải cơ chế xác thực an toàn, nên thẻ quản lý và voucher chỉ phù hợp cho demo.
+- **Wokwi Cloud chạy nhanh chậm khác nhau.** Vì keepalive MQTT tính theo thời gian mô phỏng, thiết bị đứng yên lâu có thể bị broker ngắt; các scenario được thiết kế để không phụ thuộc vào khoảng chờ dài.
+- **`LATENCY_B` đo bằng đồng hồ mô phỏng** nên có thể khác thời gian thật; `LATENCY_A` đo bằng đồng hồ thật của laptop.
 - **Cảnh báo `TAG_TIMEOUT` hiện sau khoảng 10 s** thay vì 5 s như hướng dẫn, do cộng thêm dự phòng độ trễ.
-- **HiveMQ gói miễn phí không phân quyền theo topic**: mọi credential đều truy cập được mọi topic của cluster (`docs/setup-guide.md` mục 3).
-- **Trạng thái ghi xuống đĩa mỗi 1 giây**: nếu container bị tắt đột ngột ngay sau một lần thanh toán, lần thanh toán kế tiếp có thể cấp lại cùng số đơn.
-- Các giới hạn khác của middleware và thiết bị: `docs/node-red-flow.md` mục "Giới hạn đã biết".
+- **Voucher `GIAM5K` và nút "-1" trên dashboard** không được bấm trong Wokwi E2E: `GIAM5K` không có trên đầu đọc Wokwi, còn "-1" được thay bằng `request remove` đi vào cùng node.
+- **HiveMQ gói miễn phí không phân quyền theo topic**: mọi credential đều truy cập được mọi topic của cluster ([`setup-guide.md`](setup-guide.md) mục 3).
+- Các giới hạn khác của middleware và thiết bị: [`node-red-flow.md`](node-red-flow.md) mục Giới hạn đã biết.
 
 ## 5. Cách chạy lại toàn bộ
 
 ```bash
 ./scripts/middleware.sh up
-npm run test:unit && npm run test:middleware && npm run test:dashboard && npm run test:e2e-assert
+npm test
 ./scripts/e2e.sh --tag <tag-mới> --runs 1
 ```
 
-Mỗi lần chạy E2E tốn khoảng 2 phút CI Wokwi; runner từ chối chạy khi `WOKWI_MINUTES_LEFT` trong `docs/decisions/connectivity-spike.md` không đủ, và không ghi đè minh chứng của tag đã có.
+Chạy `./scripts/e2e.sh` không có `--tag` thì log chỉ nằm trong `evidence/tmp/` (không được commit).
