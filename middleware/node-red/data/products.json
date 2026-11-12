@@ -1,7 +1,8 @@
 {
-  "A1B2C3D4": { "sku": "SP001", "name": "Coca Cola", "price": 10000 },
-  "11223344": { "sku": "SP002", "name": "Oreo", "price": 12000 },
-  "55667788": { "sku": "SP003", "name": "Milk", "price": 8000 },
-  "AABBCCDD": { "sku": "SP004", "name": "Bread", "price": 7000 },
-  "04112233445566": { "sku": "SP005", "name": "Water", "price": 5000 }
+  "A1B2C3D4": { "kind": "product", "sku": "SP001", "name": "Coca Cola", "price": 10000 },
+  "11223344": { "kind": "product", "sku": "SP002", "name": "Oreo", "price": 12000 },
+  "55667788": { "kind": "product", "sku": "SP003", "name": "Milk", "price": 8000 },
+  "AABBCCDD": { "kind": "manager", "name": "Manager card" },
+  "04112233445566": { "kind": "voucher", "code": "GIAM10", "name": "Giam 10%", "percent": 10 },
+  "5000A5A5": { "kind": "voucher", "code": "GIAM5K", "name": "Giam 5.000 d", "amount": 5000 }
 }

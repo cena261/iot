@@ -15,6 +15,9 @@ const HOLD_MS = {
   CHECKOUT_OK: 3000,
   CART_CLEARED: 1500,
   TAG_TIMEOUT: 3000,
+  ITEM_REMOVED: 3000,
+  VOUCHER_APPLIED: 10000,
+  VOUCHER_REJECTED: 3000,
 };
 const UID_PATTERN = /^[0-9A-F]{8,14}$/;
 const DEVICE_ID_PATTERN = /^[A-Za-z0-9_-]{1,32}$/;
@@ -22,7 +25,8 @@ const DEVICE_ID_PATTERN = /^[A-Za-z0-9_-]{1,32}$/;
 const RESERVED_DEVICE_IDS = ['sys', '__proto__', 'constructor', 'prototype'];
 const TAG_WINDOW_MS = 5000;
 const SENSOR_TYPES = ['ir', 'button'];
-const REQUEST_ACTIONS = ['clear', 'checkout'];
+const REQUEST_ACTIONS = ['clear', 'checkout', 'remove'];
+const SKU_PATTERN = /^[A-Za-z0-9_-]{1,16}$/;
 
 function emptyCart() {
   return { items: {}, state: 'IDLE', lastScan: {}, updatedAt: null };
@@ -69,13 +73,33 @@ function cartItems(cart) {
   }));
 }
 
+// A voucher takes either a percentage or a fixed amount off the subtotal, and
+// never more than the subtotal itself.
+function discountFor(voucher, subtotal) {
+  if (!voucher || subtotal <= 0) return 0;
+  const raw = voucher.percent ? Math.round((subtotal * voucher.percent) / 100) : voucher.amount || 0;
+  return Math.min(Math.max(raw, 0), subtotal);
+}
+
 function cartTotals(cart) {
   const items = cartItems(cart);
+  const subtotal = items.reduce((sum, item) => sum + item.subtotal, 0);
+  const voucher = cart.voucher || null;
+  const discount = discountFor(voucher, subtotal);
   return {
     items,
     totalQty: items.reduce((sum, item) => sum + item.qty, 0),
-    total: items.reduce((sum, item) => sum + item.subtotal, 0),
+    subtotal,
+    discount,
+    voucher,
+    total: subtotal - discount,
   };
+}
+
+// Product DB entries without a kind are ordinary products, so an older
+// products.json keeps working.
+function tagKind(entry) {
+  return entry.kind || 'product';
 }
 
 function display(type, line1, line2, led, beep, extra) {
@@ -90,8 +114,55 @@ function display(type, line1, line2, led, beep, extra) {
   };
 }
 
+// R7: the manager card empties the cart at the counter, so a cashier can start
+// over without the dashboard. Duplicate timestamps survive, so holding the card
+// on the reader does not clear the next customer's first item.
+function applyManagerCard(cart, uid) {
+  const next = emptyCart();
+  next.lastScan = cart.lastScan;
+  return {
+    cart: next,
+    result: 'MANAGER_CLEAR',
+    display: display('CART_CLEARED', 'MANAGER CLEAR', 'SCAN ITEM', 'off', 'ok'),
+    alert: { code: 'MANAGER_CLEAR', severity: 'info', uid, message: 'Cart cleared with the manager card' },
+  };
+}
+
+// R8: one voucher per cart, and only once the cart holds at least one item.
+// `cart` is applyScan's private copy, so it is updated in place.
+function applyVoucher(cart, uid, voucher) {
+  const { items, total } = cartTotals(cart);
+  const reason = items.length === 0 ? 'EMPTY_CART' : cart.voucher ? 'ONE_PER_CART' : null;
+  if (reason) {
+    return {
+      cart,
+      result: 'VOUCHER_REJECTED',
+      reason,
+      display: display('VOUCHER_REJECTED', 'VOUCHER REJECTED', reason === 'EMPTY_CART' ? 'SCAN ITEM FIRST' : 'ONE PER CART', 'red', 'error'),
+      alert: {
+        code: 'VOUCHER_REJECTED',
+        severity: 'warning',
+        uid,
+        message: reason === 'EMPTY_CART' ? 'Voucher rejected: cart is empty' : 'Voucher rejected: one voucher per cart',
+      },
+    };
+  }
+  cart.voucher = { uid, code: voucher.code, name: voucher.name, percent: voucher.percent || 0, amount: voucher.amount || 0 };
+  const after = cartTotals(cart);
+  return {
+    cart,
+    result: 'VOUCHER_APPLIED',
+    display: display('VOUCHER_APPLIED', `VOUCHER -${groupThousands(after.discount, ',')}`, lcdTotal(after.total), 'green', 'ok', {
+      code: voucher.code,
+      discount: after.discount,
+      total: after.total,
+    }),
+  };
+}
+
 // R1 + R2: a scan either adds an item, is ignored as a duplicate (same UID
-// within 2 s on the device clock) or is rejected as an unknown tag.
+// within 2 s on the device clock) or is rejected as an unknown tag. Manager and
+// voucher cards (R7, R8) pass the same duplicate rule first.
 function applyScan(cart, uid, products, eventMs) {
   const next = copyCart(cart);
   const last = next.lastScan[uid];
@@ -108,7 +179,10 @@ function applyScan(cart, uid, products, eventMs) {
   }
   next.lastScan[uid] = eventMs;
 
-  const product = products[uid];
+  const entry = products[uid];
+  if (entry && tagKind(entry) === 'manager') return applyManagerCard(next, uid);
+  if (entry && tagKind(entry) === 'voucher') return applyVoucher(next, uid, entry);
+  const product = entry && tagKind(entry) === 'product' ? entry : null;
   if (!product) {
     const { total } = cartTotals(next);
     return {
@@ -127,7 +201,7 @@ function applyScan(cart, uid, products, eventMs) {
   return {
     cart: next,
     result: 'ADDED',
-    product: { uid, ...product },
+    product: { uid, sku: product.sku, name: product.name, price: product.price },
     display: display('PRODUCT_ADDED', product.name, lcdTotal(total), 'green', 'ok', {
       name: product.name,
       price: product.price,
@@ -136,11 +210,39 @@ function applyScan(cart, uid, products, eventMs) {
   };
 }
 
+// R9: the dashboard takes one unit of a product back out of the cart. The
+// voucher goes with the last item, because a voucher needs a non-empty cart.
+function removeItem(cart, sku) {
+  const next = copyCart(cart);
+  // sku comes from the dashboard, so only the cart's own keys count.
+  const line = Object.hasOwn(next.items, sku) ? next.items[sku] : null;
+  if (!line) {
+    return {
+      cart: next,
+      result: 'NOT_IN_CART',
+      alert: { code: 'NOT_IN_CART', severity: 'info', sku, message: 'Item to remove is not in the cart' },
+    };
+  }
+  line.qty -= 1;
+  if (line.qty === 0) delete next.items[sku];
+  if (Object.keys(next.items).length === 0) {
+    delete next.voucher;
+    next.state = 'IDLE';
+  }
+  const { total } = cartTotals(next);
+  return {
+    cart: next,
+    result: 'REMOVED',
+    removed: { sku, name: line.name },
+    display: display('ITEM_REMOVED', `REMOVED ${line.name}`, lcdTotal(total), 'off', 'ok', { total }),
+  };
+}
+
 // R3: checkout validation. An empty cart is refused; otherwise the order is
 // returned and the cart reset.
 function applyCheckout(cart, orderId, nowIso) {
   const current = copyCart(cart);
-  const { items, totalQty, total } = cartTotals(current);
+  const { items, totalQty, subtotal, discount, voucher, total } = cartTotals(current);
   if (items.length === 0) {
     return {
       cart: current,
@@ -152,7 +254,18 @@ function applyCheckout(cart, orderId, nowIso) {
   return {
     cart: emptyCart(),
     result: 'SUCCESS',
-    order: { orderId, items, itemCount: items.length, totalQty, total, status: 'SUCCESS', ts: nowIso },
+    order: {
+      orderId,
+      items,
+      itemCount: items.length,
+      totalQty,
+      subtotal,
+      discount,
+      voucherCode: voucher ? voucher.code : null,
+      total,
+      status: 'SUCCESS',
+      ts: nowIso,
+    },
     display: display('CHECKOUT_OK', 'CHECKOUT OK', lcdTotal(total), 'green', 'ok', { total }),
   };
 }
@@ -209,8 +322,18 @@ function deviceStatusEvent(prevOnline, status, retained) {
 
 function cartView(deviceId, cart, nowIso) {
   const current = cart || emptyCart();
-  const { items, totalQty, total } = cartTotals(current);
-  return { deviceId, items, totalQty, total, state: current.state, updatedAt: nowIso };
+  const { items, totalQty, subtotal, discount, voucher, total } = cartTotals(current);
+  return {
+    deviceId,
+    items,
+    totalQty,
+    subtotal,
+    discount,
+    voucher: voucher ? { code: voucher.code, name: voucher.name } : null,
+    total,
+    state: current.state,
+    updatedAt: nowIso,
+  };
 }
 
 function nextOrderId(seqState, dateYmd) {
@@ -236,6 +359,9 @@ function validateEvent(topic, payload) {
   }
   if (payload.deviceId !== undefined && payload.deviceId !== deviceId) return reject('device-mismatch', deviceId, leaf);
 
+  if (leaf === 'request' && payload.action === 'remove' && (typeof payload.sku !== 'string' || !SKU_PATTERN.test(payload.sku))) {
+    return reject('bad-sku', deviceId, leaf);
+  }
   if (leaf === 'rfid') {
     if (typeof payload.uid !== 'string' || !UID_PATTERN.test(payload.uid)) return reject('bad-uid', deviceId, leaf);
   } else if (leaf === 'sensor') {
@@ -267,15 +393,6 @@ function vnTime(value) {
   return VN_TIME.format(new Date(value));
 }
 
-function dashboardRows(view) {
-  return view.items.map((item) => ({
-    'Sản phẩm': item.name,
-    SL: item.qty,
-    'Đơn giá': formatVnd(item.price),
-    'Thành tiền': formatVnd(item.subtotal),
-  }));
-}
-
 function orderRow(order) {
   return {
     'Mã': order.orderId,
@@ -292,11 +409,14 @@ function receiptLines(order) {
     `Mã đơn: ${order.orderId}`,
     `Thời gian: ${VN_DATE.format(at)} ${VN_TIME.format(at)}`,
     ...order.items.map((item) => `${item.name} x${item.qty} ${formatVnd(item.subtotal)}`),
+    ...(order.discount > 0
+      ? [`Tạm tính ${formatVnd(order.subtotal)}`, `Voucher ${order.voucherCode} -${formatVnd(order.discount)}`]
+      : []),
     `TỔNG ${formatVnd(order.total)}`,
   ];
 }
 
-// Telegram receipt (main branch only). parse_mode is HTML, so any text coming
+// Telegram receipt. parse_mode is HTML, so any text coming
 // from the Product DB is escaped before it reaches the message.
 function escapeHtml(text) {
   return String(text)
@@ -324,6 +444,9 @@ function formatReceipt(order) {
     '',
     ...order.items.map((item) => `${escapeHtml(item.name)} x${escapeHtml(item.qty)} — ${formatVnd(item.subtotal)}`),
     '',
+    ...(order.discount > 0
+      ? [`Tạm tính: ${formatVnd(order.subtotal)}`, `Voucher ${escapeHtml(order.voucherCode)}: -${formatVnd(order.discount)}`]
+      : []),
     `<b>TỔNG: ${formatVnd(order.total)}</b>`,
     'Cảm ơn quý khách!',
   ];
@@ -356,6 +479,8 @@ module.exports = {
   DUPLICATE_WINDOW_MS,
   applyScan,
   applyCheckout,
+  removeItem,
+  discountFor,
   clearCart,
   cartView,
   isValidDeviceId,
@@ -370,7 +495,6 @@ module.exports = {
   validateEvent,
   logLine,
   vnTime,
-  dashboardRows,
   orderRow,
   receiptLines,
   formatReceipt,

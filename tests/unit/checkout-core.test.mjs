@@ -9,9 +9,13 @@ const PRODUCTS = {
   A1B2C3D4: { sku: 'SP001', name: 'Coca Cola', price: 10000 },
   '11223344': { sku: 'SP002', name: 'Oreo', price: 12000 },
   '55667788': { sku: 'SP003', name: 'Milk', price: 8000 },
-  AABBCCDD: { sku: 'SP004', name: 'Bread', price: 7000 },
-  '04112233445566': { sku: 'SP005', name: 'Water', price: 5000 },
+  AABBCCDD: { kind: 'manager', name: 'Manager card' },
+  '04112233445566': { kind: 'voucher', code: 'GIAM10', name: 'Giam 10%', percent: 10 },
+  '5000A5A5': { kind: 'voucher', code: 'GIAM5K', name: 'Giam 5.000 d', amount: 5000 },
 };
+const MANAGER = 'AABBCCDD';
+const VOUCHER_10 = '04112233445566';
+const VOUCHER_5K = '5000A5A5';
 const NOW = '2026-09-21T10:00:00+07:00';
 
 function scan(cart, uid, ms) {
@@ -196,6 +200,9 @@ test('cartView lists items with subtotals and totals', () => {
     deviceId: 'test01',
     items: [{ sku: 'SP001', name: 'Coca Cola', qty: 1, price: 10000, subtotal: 10000 }],
     totalQty: 1,
+    subtotal: 10000,
+    discount: 0,
+    voucher: null,
     total: 10000,
     state: 'SCANNING',
     updatedAt: NOW,
@@ -218,15 +225,6 @@ test('applyScan does not mutate the input cart', () => {
   const snapshot = JSON.stringify(first.cart);
   scan(first.cart, '11223344', 1200);
   assert.equal(JSON.stringify(first.cart), snapshot);
-});
-
-test('dashboardRows formats the cart table in Vietnamese', () => {
-  let cart = scan(undefined, 'A1B2C3D4', 1000).cart;
-  cart = scan(cart, 'A1B2C3D4', 4000).cart;
-  assert.deepEqual(core.dashboardRows(core.cartView('checkout01', cart, NOW)), [
-    { 'Sản phẩm': 'Coca Cola', SL: 2, 'Đơn giá': '10.000 đ', 'Thành tiền': '20.000 đ' },
-  ]);
-  assert.deepEqual(core.dashboardRows(core.cartView('checkout01', undefined, NOW)), []);
 });
 
 function guideOrder() {
@@ -417,4 +415,167 @@ test('redactSecrets removes a Telegram token whatever its shape', () => {
 test('redactSecrets leaves ordinary text alone', () => {
   assert.equal(core.redactSecrets('Bad Request: chat not found'), 'Bad Request: chat not found');
   assert.equal(core.redactSecrets(404), '404');
+});
+
+function guideCart() {
+  let cart;
+  let ms = 1000;
+  for (const uid of ['A1B2C3D4', '11223344', '55667788']) {
+    cart = scan(cart, uid, ms).cart;
+    ms += 500;
+  }
+  return cart;
+}
+
+test('a Product DB entry without a kind is still an ordinary product', () => {
+  const legacy = { A1B2C3D4: { sku: 'SP001', name: 'Coca Cola', price: 10000 } };
+  const { result, product } = core.applyScan(undefined, 'A1B2C3D4', legacy, 1000);
+  assert.equal(result, 'ADDED');
+  assert.deepEqual(product, { uid: 'A1B2C3D4', sku: 'SP001', name: 'Coca Cola', price: 10000 });
+});
+
+test('the manager card empties the cart and keeps duplicate timestamps', () => {
+  const cart = guideCart();
+  const { cart: after, result, display, alert } = scan(cart, MANAGER, 5000);
+  assert.equal(result, 'MANAGER_CLEAR');
+  assert.equal(totalOf(after), 0);
+  assert.equal(after.state, 'IDLE');
+  assert.equal(after.lastScan[MANAGER], 5000);
+  assert.equal(after.lastScan.A1B2C3D4, 1000);
+  assert.equal(alert.code, 'MANAGER_CLEAR');
+  assert.equal(display.type, 'CART_CLEARED');
+  assert.equal(display.line1, 'MANAGER CLEAR');
+  assertDisplay(display);
+});
+
+test('the manager card is never added to the cart', () => {
+  const { cart } = scan(undefined, MANAGER, 1000);
+  assert.deepEqual(core.cartView('test01', cart, NOW).items, []);
+});
+
+test('a 10% voucher on the guide cart brings 30,000 down to 27,000', () => {
+  const { cart, result, display } = scan(guideCart(), VOUCHER_10, 5000);
+  assert.equal(result, 'VOUCHER_APPLIED');
+  const view = core.cartView('test01', cart, NOW);
+  assert.equal(view.subtotal, 30000);
+  assert.equal(view.discount, 3000);
+  assert.equal(view.total, 27000);
+  assert.deepEqual(view.voucher, { code: 'GIAM10', name: 'Giam 10%' });
+  assert.equal(display.type, 'VOUCHER_APPLIED');
+  assert.equal(display.line1, 'VOUCHER -3,000');
+  assert.equal(display.line2, 'TOTAL 27,000');
+  assertDisplay(display);
+});
+
+test('a fixed voucher takes 5,000 off and never more than the subtotal', () => {
+  const { cart } = scan(guideCart(), VOUCHER_5K, 5000);
+  assert.equal(totalOf(cart), 25000);
+  assert.equal(core.discountFor({ amount: 5000 }, 3000), 3000);
+  assert.equal(core.discountFor({ percent: 10 }, 0), 0);
+  assert.equal(core.discountFor(null, 30000), 0);
+});
+
+test('a voucher on an empty cart is rejected and nothing changes', () => {
+  const { cart, result, reason, display, alert } = scan(undefined, VOUCHER_10, 1000);
+  assert.equal(result, 'VOUCHER_REJECTED');
+  assert.equal(reason, 'EMPTY_CART');
+  assert.equal(cart.voucher, undefined);
+  assert.equal(alert.code, 'VOUCHER_REJECTED');
+  assert.equal(display.line2, 'SCAN ITEM FIRST');
+  assertDisplay(display);
+});
+
+test('only one voucher is accepted per cart', () => {
+  const first = scan(guideCart(), VOUCHER_10, 5000);
+  const second = scan(first.cart, VOUCHER_5K, 5200);
+  assert.equal(second.result, 'VOUCHER_REJECTED');
+  assert.equal(second.reason, 'ONE_PER_CART');
+  assert.equal(totalOf(second.cart), 27000);
+  assert.equal(second.display.line2, 'ONE PER CART');
+});
+
+test('a voucher card read twice within 2 s is a duplicate, not a second voucher', () => {
+  const first = scan(guideCart(), VOUCHER_10, 5000);
+  assert.equal(scan(first.cart, VOUCHER_10, 5300).result, 'DUPLICATE');
+});
+
+test('removeItem takes one unit back and recomputes the total', () => {
+  let cart = scan(undefined, 'A1B2C3D4', 1000).cart;
+  cart = scan(cart, 'A1B2C3D4', 4000).cart;
+  cart = scan(cart, '11223344', 4500).cart;
+  const { cart: after, result, removed, display } = core.removeItem(cart, 'SP001');
+  assert.equal(result, 'REMOVED');
+  assert.deepEqual(removed, { sku: 'SP001', name: 'Coca Cola' });
+  assert.equal(totalOf(after), 22000);
+  assert.equal(display.type, 'ITEM_REMOVED');
+  assert.equal(display.line1, 'REMOVED Coca Col');
+  assert.equal(display.line2, 'TOTAL 22,000');
+  assertDisplay(display);
+  assert.equal(totalOf(cart), 32000, 'input cart is not mutated');
+});
+
+test('removing the last unit drops the line, the voucher and the scanning state', () => {
+  let cart = scan(undefined, 'A1B2C3D4', 1000).cart;
+  cart = scan(cart, VOUCHER_10, 1500).cart;
+  const { cart: after } = core.removeItem(cart, 'SP001');
+  const view = core.cartView('test01', after, NOW);
+  assert.deepEqual(view.items, []);
+  assert.equal(view.voucher, null);
+  assert.equal(view.total, 0);
+  assert.equal(after.state, 'IDLE');
+});
+
+test('removing a product that is not in the cart changes nothing', () => {
+  const cart = guideCart();
+  const { cart: after, result, display, alert } = core.removeItem(cart, 'SP009');
+  assert.equal(result, 'NOT_IN_CART');
+  assert.equal(display, undefined);
+  assert.equal(alert.code, 'NOT_IN_CART');
+  assert.equal(totalOf(after), 30000);
+});
+
+test('checkout with a voucher records subtotal, discount and code', () => {
+  const cart = scan(guideCart(), VOUCHER_10, 5000).cart;
+  const { order, display, cart: after } = core.applyCheckout(cart, 'ORD-20260921-0008', NOW);
+  assert.equal(order.subtotal, 30000);
+  assert.equal(order.discount, 3000);
+  assert.equal(order.voucherCode, 'GIAM10');
+  assert.equal(order.total, 27000);
+  assert.equal(display.line2, 'TOTAL 27,000');
+  assert.equal(after.voucher, undefined);
+});
+
+test('checkout without a voucher records a zero discount', () => {
+  const { order } = core.applyCheckout(guideCart(), 'ORD-20260921-0009', NOW);
+  assert.equal(order.subtotal, 30000);
+  assert.equal(order.discount, 0);
+  assert.equal(order.voucherCode, null);
+});
+
+test('receipts list the voucher only when it took money off', () => {
+  const discounted = core.applyCheckout(scan(guideCart(), VOUCHER_10, 5000).cart, 'ORD-20260921-0010', NOW).order;
+  const lines = core.receiptLines(discounted);
+  assert.ok(lines.includes('Tạm tính 30.000 đ'), lines.join('\n'));
+  assert.ok(lines.includes('Voucher GIAM10 -3.000 đ'), lines.join('\n'));
+  assert.ok(lines.includes('TỔNG 27.000 đ'));
+  assert.ok(core.formatReceipt(discounted).includes('Voucher GIAM10: -3.000 đ'));
+  const plain = core.applyCheckout(guideCart(), 'ORD-20260921-0011', NOW).order;
+  assert.ok(!core.receiptLines(plain).some((line) => line.startsWith('Voucher')));
+  assert.ok(!core.formatReceipt(plain).includes('Voucher'));
+});
+
+test('validateEvent accepts a remove request only with a well-formed sku', () => {
+  assert.equal(core.validateEvent('smartcheckout/test01/request', { action: 'remove', sku: 'SP001' }).ok, true);
+  assert.equal(core.validateEvent('smartcheckout/test01/request', { action: 'remove' }).reason, 'bad-sku');
+  assert.equal(core.validateEvent('smartcheckout/test01/request', { action: 'remove', sku: 'SP 001' }).reason, 'bad-sku');
+});
+
+test('every display type the middleware sends is accepted by the firmware', async () => {
+  const { readFileSync } = await import('node:fs');
+  const firmware = readFileSync(new URL('../../firmware/src/mqtt_link.cpp', import.meta.url), 'utf8');
+  const accepted = firmware.match(/static const char \*const TYPES\[\] = \{([^}]*)\}/)[1];
+  const core = readFileSync(new URL('../../middleware/node-red/data/lib/checkout-core.cjs', import.meta.url), 'utf8');
+  const sent = new Set([...core.matchAll(/display\('([A-Z_]+)'/g)].map((m) => m[1]));
+  assert.ok(sent.size >= 10, `found only ${sent.size} display types`);
+  for (const type of sent) assert.ok(accepted.includes(`"${type}"`), `firmware rejects display type ${type}`);
 });

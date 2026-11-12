@@ -64,7 +64,7 @@ async function checkoutOneOrder() {
   return done;
 }
 
-describe('Telegram receipt (main branch extras)', () => {
+describe('Telegram receipt', () => {
   before(async () => {
     tester = await connectTester([`${BASE}/#`]);
   });

@@ -106,6 +106,73 @@ describe('Node-RED middleware (device test01)', () => {
     await alert;
   });
 
+  test('the 10% voucher card brings the guide cart down to 27,000 VND', async () => {
+    const full = tester.waitFor(`${BASE}/cart`, (p) => p.total === 30000, 12000);
+    await scan('A1B2C3D4', 1000);
+    await scan('11223344', 1500);
+    await scan('55667788', 2000);
+    await full;
+    const shown = tester.waitFor(`${BASE}/display`, byType('VOUCHER_APPLIED'));
+    const cart = tester.waitFor(`${BASE}/cart`, (p) => p.total === 27000);
+    await scan('04112233445566', 2500);
+    assert.equal((await shown).line2, 'TOTAL 27,000');
+    const payload = await cart;
+    assert.deepEqual([payload.subtotal, payload.discount, payload.voucher.code], [30000, 3000, 'GIAM10']);
+    const checkout = tester.waitFor(`${BASE}/checkout`, (p) => p.status === 'SUCCESS');
+    await tester.publish(`${BASE}/sensor`, { deviceId: DEVICE, type: 'button', value: 'confirm', ms: 3000, seq: 5 });
+    const order = await checkout;
+    assert.deepEqual([order.subtotal, order.discount, order.voucherCode, order.total], [30000, 3000, 'GIAM10', 27000]);
+  });
+
+  test('a voucher on an empty cart is rejected with an alert', async () => {
+    const shown = tester.waitFor(`${BASE}/display`, byType('VOUCHER_REJECTED'));
+    const alert = tester.waitFor(`${BASE}/alert`, (p) => p.code === 'VOUCHER_REJECTED');
+    await scan('04112233445566', 1000);
+    assert.equal((await shown).line2, 'SCAN ITEM FIRST');
+    await alert;
+  });
+
+  test('the manager card clears the cart with an alert', async () => {
+    const added = tester.waitFor(`${BASE}/display`, byType('PRODUCT_ADDED'));
+    await scan('A1B2C3D4', 1000);
+    await added;
+    const shown = tester.waitFor(`${BASE}/display`, (p) => p.type === 'CART_CLEARED' && p.line1 === 'MANAGER CLEAR');
+    const alert = tester.waitFor(`${BASE}/alert`, (p) => p.code === 'MANAGER_CLEAR');
+    const emptied = tester.waitFor(`${BASE}/cart`, (p) => p.totalQty === 0);
+    await scan('AABBCCDD', 1500);
+    await shown;
+    await alert;
+    await emptied;
+  });
+
+  test('a remove request takes one unit back out of the cart', async () => {
+    const two = tester.waitFor(`${BASE}/cart`, (p) => p.totalQty === 2);
+    await scan('A1B2C3D4', 1000);
+    await scan('11223344', 1500);
+    await two;
+    const shown = tester.waitFor(`${BASE}/display`, byType('ITEM_REMOVED'));
+    const cart = tester.waitFor(`${BASE}/cart`, (p) => p.totalQty === 1);
+    await tester.publish(`${BASE}/request`, { action: 'remove', sku: 'SP001' });
+    assert.equal((await shown).line2, 'TOTAL 12,000');
+    assert.equal((await cart).items[0].sku, 'SP002');
+  });
+
+  test('a remove request without a valid sku is rejected', async () => {
+    await tester.publish(`${BASE}/request`, { action: 'remove', sku: '__proto__!' });
+    assert.equal(await tester.expectNone(`${BASE}/display`), true);
+  });
+
+  test('holding Confirm at the counter clears the cart', async () => {
+    const added = tester.waitFor(`${BASE}/display`, byType('PRODUCT_ADDED'));
+    await scan('A1B2C3D4', 1000);
+    await added;
+    const cleared = tester.waitFor(`${BASE}/display`, byType('CART_CLEARED'));
+    const emptied = tester.waitFor(`${BASE}/cart`, (p) => p.totalQty === 0);
+    await tester.publish(`${BASE}/sensor`, { deviceId: DEVICE, type: 'button', value: 'clear', ms: 3000, seq: 2 });
+    await cleared;
+    await emptied;
+  });
+
   test('a device reboot resets its duplicate timestamps', async () => {
     const pause = () => new Promise((resolve) => setTimeout(resolve, 1500));
     await tester.publish(`${BASE}/status`, { deviceId: DEVICE, online: true, uptimeS: 100 });
