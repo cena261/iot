@@ -71,8 +71,8 @@
         "type": "function",
         "z": "tab_ingest",
         "name": "validate + route",
-        "func": "// Parse and validate one event, then route it.\n// Outputs: 1 scan, 2 checkout request, 3 clear request, 4 log, 5 IR detected (tag timer).\nconst core = global.get('checkoutCore');\n// A retained event would be replayed on every reconnect, so it is never processed.\nif (msg.retain) {\n    return [null, null, null, { deviceId: 'unknown', event: 'REJECTED', fields: { topic: msg.topic, reason: 'retained' } }, null];\n}\nlet payload = null;\ntry {\n    payload = JSON.parse(msg.payload);\n} catch (err) {\n    payload = null;\n}\nconst check = core.validateEvent(msg.topic, payload);\nif (!check.ok) {\n    return [null, null, null, { deviceId: check.deviceId || 'unknown', event: 'REJECTED', fields: { topic: msg.topic, reason: check.reason } }, null];\n}\nconst event = { deviceId: check.deviceId, leaf: check.leaf, payload };\nif (check.leaf === 'rfid') return [event, null, null, null, null];\nif (check.leaf === 'sensor' && payload.type === 'button' && payload.value === 'confirm') return [null, event, null, null, null];\nif (check.leaf === 'request' && payload.action === 'checkout') return [null, event, null, null, null];\nif (check.leaf === 'request' && payload.action === 'clear') return [null, null, event, null, null];\n// IR events are logged; IR = 1 (item in the scan zone) also starts the tag timer (R4).\nconst irLog = { deviceId: check.deviceId, event: 'SENSOR', fields: { type: payload.type, value: payload.value, ms: payload.ms } };\nconst irStart = payload.type === 'ir' && payload.value === 1 ? event : null;\nreturn [null, null, null, irLog, irStart];\n",
-        "outputs": 5,
+        "func": "// Parse and validate one event, then route it.\n// Outputs: 1 scan, 2 checkout request, 3 clear request, 4 log, 5 IR detected (tag timer),\n// 6 remove-one-item request.\nconst core = global.get('checkoutCore');\n// A retained event would be replayed on every reconnect, so it is never processed.\nif (msg.retain) {\n    return [null, null, null, { deviceId: 'unknown', event: 'REJECTED', fields: { topic: msg.topic, reason: 'retained' } }, null, null];\n}\nlet payload = null;\ntry {\n    payload = JSON.parse(msg.payload);\n} catch (err) {\n    payload = null;\n}\nconst check = core.validateEvent(msg.topic, payload);\nif (!check.ok) {\n    return [null, null, null, { deviceId: check.deviceId || 'unknown', event: 'REJECTED', fields: { topic: msg.topic, reason: check.reason } }, null, null];\n}\nconst event = { deviceId: check.deviceId, leaf: check.leaf, payload };\nif (check.leaf === 'rfid') return [event, null, null, null, null, null];\nif (check.leaf === 'sensor' && payload.type === 'button' && payload.value === 'confirm') return [null, event, null, null, null, null];\n// Holding Confirm for 1.5 s at the counter clears the cart.\nif (check.leaf === 'sensor' && payload.type === 'button' && payload.value === 'clear') return [null, null, event, null, null, null];\nif (check.leaf === 'request' && payload.action === 'checkout') return [null, event, null, null, null, null];\nif (check.leaf === 'request' && payload.action === 'clear') return [null, null, event, null, null, null];\nif (check.leaf === 'request' && payload.action === 'remove') return [null, null, null, null, null, event];\n// IR events are logged; IR = 1 (item in the scan zone) also starts the tag timer (R4).\nconst irLog = { deviceId: check.deviceId, event: 'SENSOR', fields: { type: payload.type, value: payload.value, ms: payload.ms } };\nconst irStart = payload.type === 'ir' && payload.value === 1 ? event : null;\nreturn [null, null, null, irLog, irStart, null];\n",
+        "outputs": 6,
         "timeout": 0,
         "noerr": 0,
         "initialize": "",
@@ -95,6 +95,9 @@
             ],
             [
                 "lo_ir"
+            ],
+            [
+                "lo_remove"
             ]
         ],
         "info": ""
@@ -369,7 +372,7 @@
         "type": "function",
         "z": "tab_logic",
         "name": "global.products",
-        "func": "// Product DB: /data/products.json keyed by RFID UID.\nglobal.set('products', msg.payload);\nconst count = Object.keys(msg.payload).length;\nnode.status({ fill: 'green', shape: 'dot', text: count + ' products' });\nreturn { deviceId: 'system', event: 'PRODUCTS_LOADED', fields: { count } };\n",
+        "func": "// Product DB keyed by RFID UID: products, the manager card and vouchers.\n// /data/products.json (the file read that triggered this node) is used at once,\n// then replaced by Neon checkout.products when Neon answers, so a price edited\n// in Neon applies after a restart and a sleeping Neon never blocks scanning.\nconst neon = global.get('neon');\nconst fromFile = msg.payload;\nglobal.set('products', fromFile);\nnode.status({ fill: 'yellow', shape: 'dot', text: Object.keys(fromFile).length + ' cards (file)' });\nnode.send({ deviceId: 'system', event: 'PRODUCTS_LOADED', fields: { count: Object.keys(fromFile).length, source: 'file' } });\nif (!neon || !neon.enabled) return null;\nneon.loadCatalog()\n    .then((fromDb) => {\n        const count = Object.keys(fromDb).length;\n        if (count === 0) return;\n        global.set('products', fromDb);\n        node.status({ fill: 'green', shape: 'dot', text: count + ' cards (neon)' });\n        node.send({ deviceId: 'system', event: 'PRODUCTS_LOADED', fields: { count, source: 'neon' } });\n    })\n    .catch((err) => {\n        node.warn('Neon unavailable, keeping products.json: ' + (err.code || err.name));\n    });\nreturn null;\n",
         "outputs": 1,
         "timeout": 0,
         "noerr": 0,
@@ -407,7 +410,7 @@
         "type": "function",
         "z": "tab_logic",
         "name": "apply scan",
-        "func": "// Rules: unknown UID and duplicate scan (2000 ms on the device clock).\n// Outputs: 1 MQTT downlink/app messages, 2 log.\nconst core = global.get('checkoutCore');\nconst products = global.get('products');\nconst deviceId = msg.deviceId;\nconst event = msg.payload;\nif (!products) {\n    node.warn('product DB not loaded yet');\n    const wait = { type: 'INFO', line1: 'SYSTEM LOADING', line2: 'PLEASE RESCAN', led: 'red', beep: 'error', holdMs: 3000 };\n    return [\n        [{ topic: 'smartcheckout/' + deviceId + '/display', payload: wait, qos: 1, retain: false }],\n        { deviceId, event: 'SCAN_REJECTED', fields: { uid: event.uid, reason: 'products-not-loaded' } },\n    ];\n}\n// Device millis() keeps network latency out of the duplicate rule.\nconst eventMs = Number.isInteger(event.ms) ? event.ms : Date.now();\nconst now = new Date().toISOString();\nconst carts = global.get('carts') || {};\nconst result = core.applyScan(carts[deviceId], event.uid, products, eventMs);\nresult.cart.updatedAt = now;\ncarts[deviceId] = result.cart;\nglobal.set('carts', carts);\n\nconst base = 'smartcheckout/' + deviceId + '/';\nconst view = core.cartView(deviceId, result.cart, now);\nconst out = [\n    { topic: base + 'display', payload: result.display, qos: 1, retain: false },\n    { topic: base + 'cart', payload: view, qos: 1, retain: true },\n];\nif (result.alert) {\n    out.push({ topic: base + 'alert', payload: { deviceId, ...result.alert, ts: now }, qos: 1, retain: false });\n}\nconst names = { ADDED: 'ITEM_ADDED', DUPLICATE: 'DUPLICATE_SCAN', UNKNOWN: 'UNKNOWN_UID' };\nconst log = {\n    deviceId,\n    event: names[result.result],\n    fields: { uid: event.uid, sku: result.product ? result.product.sku : null, ms: eventMs, total: view.total },\n};\nreturn [out, log];\n",
+        "func": "// Rules: unknown UID, duplicate scan (2000 ms on the device clock), manager card\n// (clears the cart) and voucher card (one per non-empty cart).\n// Outputs: 1 MQTT downlink/app messages, 2 log.\nconst core = global.get('checkoutCore');\nconst products = global.get('products');\nconst deviceId = msg.deviceId;\nconst event = msg.payload;\nif (!products) {\n    node.warn('product DB not loaded yet');\n    const wait = { type: 'INFO', line1: 'SYSTEM LOADING', line2: 'PLEASE RESCAN', led: 'red', beep: 'error', holdMs: 3000 };\n    return [\n        [{ topic: 'smartcheckout/' + deviceId + '/display', payload: wait, qos: 1, retain: false }],\n        { deviceId, event: 'SCAN_REJECTED', fields: { uid: event.uid, reason: 'products-not-loaded' } },\n    ];\n}\n// Device millis() keeps network latency out of the duplicate rule.\nconst eventMs = Number.isInteger(event.ms) ? event.ms : Date.now();\nconst now = new Date().toISOString();\nconst carts = global.get('carts') || {};\nconst result = core.applyScan(carts[deviceId], event.uid, products, eventMs);\nresult.cart.updatedAt = now;\ncarts[deviceId] = result.cart;\nglobal.set('carts', carts);\n\nconst base = 'smartcheckout/' + deviceId + '/';\nconst view = core.cartView(deviceId, result.cart, now);\nconst out = [\n    { topic: base + 'display', payload: result.display, qos: 1, retain: false },\n    { topic: base + 'cart', payload: view, qos: 1, retain: true },\n];\nif (result.alert) {\n    out.push({ topic: base + 'alert', payload: { deviceId, ...result.alert, ts: now }, qos: 1, retain: false });\n}\nconst names = { ADDED: 'ITEM_ADDED', DUPLICATE: 'DUPLICATE_SCAN', UNKNOWN: 'UNKNOWN_UID' };\nconst fields = { uid: event.uid, sku: result.product ? result.product.sku : null, ms: eventMs, total: view.total };\nif (view.voucher) fields.voucher = view.voucher.code;\nif (result.reason) fields.reason = result.reason;\n// MANAGER_CLEAR, VOUCHER_APPLIED and VOUCHER_REJECTED are logged under their own names.\nconst log = { deviceId, event: names[result.result] || result.result, fields };\nreturn [out, log];\n",
         "outputs": 2,
         "timeout": 0,
         "noerr": 0,
@@ -621,7 +624,7 @@
         "type": "function",
         "z": "tab_logging",
         "name": "log line",
-        "func": "// One JSON line per event, plus the last 50 events per device in memory.\nconst core = global.get('checkoutCore');\n// A producer that forgets deviceId/event writes a timestamp-only line that no\n// test notices, so say so loudly and still keep the record.\nif (!msg.event) node.warn('log without event from ' + (msg.deviceId || 'unknown'));\nconst line = core.logLine(msg.deviceId, msg.event, msg.fields || {}, new Date().toISOString());\nconst history = global.get('history', 'memory') || {};\nconst list = history[line.deviceId] || [];\nlist.push(line);\nif (list.length > 50) list.splice(0, list.length - 50);\nhistory[line.deviceId] = list;\nglobal.set('history', history, 'memory');\n// Output 1: file line. Output 2: tells the dashboard which device changed.\nreturn [{ payload: JSON.stringify(line) }, { deviceId: line.deviceId }];\n",
+        "func": "// One JSON line per event, plus the last 50 events per device in memory and a row in Neon.\nconst core = global.get('checkoutCore');\n// A producer that forgets deviceId/event writes a timestamp-only line that no\n// test notices, so say so loudly and still keep the record.\nif (!msg.event) node.warn('log without event from ' + (msg.deviceId || 'unknown'));\nconst line = core.logLine(msg.deviceId, msg.event, msg.fields || {}, new Date().toISOString());\nconst history = global.get('history', 'memory') || {};\nconst list = history[line.deviceId] || [];\nlist.push(line);\nif (list.length > 50) list.splice(0, list.length - 50);\nhistory[line.deviceId] = list;\nglobal.set('history', history, 'memory');\n// Neon keeps the demo device's log (test devices only go to the file).\nconst neon = global.get('neon');\nconst demoId = env.get('DEVICE_ID') || 'checkout01';\nif (neon && (line.deviceId === demoId || line.deviceId === 'system')) neon.event(line, line.ts);\n// Output 1: file line. Output 2: tells the dashboard which device changed.\nreturn [{ payload: JSON.stringify(line) }, { deviceId: line.deviceId }];\n",
         "outputs": 2,
         "timeout": 0,
         "noerr": 0,
@@ -1021,7 +1024,7 @@
         "type": "function",
         "z": "tab_dashboard",
         "name": "dashboard router",
-        "func": "// Feeds the dashboard from MQTT. Only the demo device (env DEVICE_ID) is shown.\n// Outputs: 1 device, 2 firmware, 3 last seen, 4 middleware, 5 cart table, 6 total,\n// 7 cart state, 8 toast, 9 alerts table, 10 receipt.\n// The orders table is fed from global.orders on the Extras tab, not from here.\nconst core = global.get('checkoutCore');\nconst deviceId = env.get('DEVICE_ID') || 'checkout01';\nconst out = [null, null, null, null, null, null, null, null, null, null];\nlet payload;\ntry {\n    payload = JSON.parse(msg.payload);\n} catch (err) {\n    return null;\n}\nif (!payload || typeof payload !== 'object') return null;\nif (msg.topic === 'smartcheckout/sys/middleware/status') {\n    out[3] = { payload: payload.online ? (payload.instance || '?') + ' (online)' : 'offline' };\n    return out;\n}\nconst parts = msg.topic.split('/');\nif (parts.length !== 3 || parts[1] !== deviceId) return null;\nconst leaf = parts[2];\nconst now = core.vnTime(Date.now());\nif (leaf === 'status') {\n    out[0] = { payload: payload.online ? 'Online' : 'Offline' };\n    if (payload.fw) out[1] = { payload: payload.fw };\n    // The offline notice (LWT) comes from the broker, not the device, so it does\n    // not count as \"last seen\"; a retained online status does (last known contact).\n    if (payload.online) out[2] = { payload: now };\n} else if (leaf === 'rfid' || leaf === 'sensor') {\n    out[2] = { payload: now };\n} else if (leaf === 'cart') {\n    out[4] = { payload: core.dashboardRows(payload) };\n    out[5] = { payload: core.formatVnd(payload.total) };\n    out[6] = { payload: payload.state === 'SCANNING' ? 'Đang quét' : 'Chờ khách' };\n} else if (leaf === 'alert') {\n    const alerts = global.get('recentAlerts', 'memory') || {};\n    const list = [{ 'Giờ': now, 'Mã': payload.code, 'Mô tả': payload.message, UID: payload.uid || '' }]\n        .concat(alerts[deviceId] || []).slice(0, 10);\n    alerts[deviceId] = list;\n    global.set('recentAlerts', alerts, 'memory');\n    out[7] = { payload: payload.code + ': ' + payload.message + (payload.uid ? ' (' + payload.uid + ')' : '') };\n    out[8] = { payload: list };\n} else if (leaf === 'checkout') {\n    out[9] = { payload: core.receiptLines(payload).join('\\n') };\n} else {\n    return null;\n}\nreturn out;\n",
+        "func": "// Feeds the dashboard from MQTT. Only the demo device (env DEVICE_ID) is shown.\n// Outputs: 1 device, 2 firmware, 3 last seen, 4 middleware, 5 cart table, 6 total,\n// 7 cart state, 8 toast, 9 alerts table, 10 receipt.\n// The orders table is fed from global.orders on the Extras tab, not from here.\nconst core = global.get('checkoutCore');\nconst deviceId = env.get('DEVICE_ID') || 'checkout01';\nconst out = [null, null, null, null, null, null, null, null, null, null];\nlet payload;\ntry {\n    payload = JSON.parse(msg.payload);\n} catch (err) {\n    return null;\n}\nif (!payload || typeof payload !== 'object') return null;\nif (msg.topic === 'smartcheckout/sys/middleware/status') {\n    out[3] = { payload: payload.online ? (payload.instance || '?') + ' (online)' : 'offline' };\n    return out;\n}\nconst parts = msg.topic.split('/');\nif (parts.length !== 3 || parts[1] !== deviceId) return null;\nconst leaf = parts[2];\nconst now = core.vnTime(Date.now());\nif (leaf === 'status') {\n    out[0] = { payload: payload.online ? 'Online' : 'Offline' };\n    if (payload.fw) out[1] = { payload: payload.fw };\n    // The offline notice (LWT) comes from the broker, not the device, so it does\n    // not count as \"last seen\"; a retained online status does (last known contact).\n    if (payload.online) out[2] = { payload: now };\n} else if (leaf === 'rfid' || leaf === 'sensor') {\n    out[2] = { payload: now };\n} else if (leaf === 'cart') {\n    out[4] = { payload };\n    out[5] = { payload: core.formatVnd(payload.total) };\n    out[6] = { payload: payload.state === 'SCANNING' ? 'Đang quét' : 'Chờ khách' };\n} else if (leaf === 'alert') {\n    const alerts = global.get('recentAlerts', 'memory') || {};\n    const list = [{ 'Giờ': now, 'Mã': payload.code, 'Mô tả': payload.message, UID: payload.uid || '' }]\n        .concat(alerts[deviceId] || []).slice(0, 10);\n    alerts[deviceId] = list;\n    global.set('recentAlerts', alerts, 'memory');\n    out[7] = { payload: payload.code + ': ' + payload.message + (payload.uid ? ' (' + payload.uid + ')' : '') };\n    out[8] = { payload: list };\n} else if (leaf === 'checkout') {\n    out[9] = { payload: core.receiptLines(payload).join('\\n') };\n} else {\n    return null;\n}\nreturn out;\n",
         "outputs": 10,
         "timeout": 0,
         "noerr": 0,
@@ -1044,7 +1047,7 @@
                 "txt_mw"
             ],
             [
-                "tbl_cart"
+                "tpl_cart"
             ],
             [
                 "txt_total"
@@ -1161,29 +1164,30 @@
         "wires": []
     },
     {
-        "id": "tbl_cart",
-        "type": "ui-table",
+        "id": "tpl_cart",
+        "type": "ui-template",
         "z": "tab_dashboard",
         "group": "grp_cart",
-        "name": "",
-        "label": "Sản phẩm trong giỏ",
+        "page": "",
+        "ui": "",
+        "name": "cart with -1 buttons",
         "order": 1,
         "width": 0,
         "height": 0,
-        "maxrows": 0,
+        "head": "",
+        "format": "<template>\n  <div class=\"cart\">\n    <p v-if=\"!rows.length\" class=\"empty\">Giỏ hàng trống</p>\n    <table v-else>\n      <thead>\n        <tr><th>Sản phẩm</th><th>SL</th><th>Đơn giá</th><th>Thành tiền</th><th></th></tr>\n      </thead>\n      <tbody>\n        <tr v-for=\"item in rows\" :key=\"item.sku\">\n          <td>{{ item.name }}</td>\n          <td>{{ item.qty }}</td>\n          <td>{{ vnd(item.price) }}</td>\n          <td>{{ vnd(item.subtotal) }}</td>\n          <td><v-btn size=\"small\" variant=\"tonal\" color=\"red\" @click=\"remove(item.sku)\">-1</v-btn></td>\n        </tr>\n      </tbody>\n    </table>\n    <div v-if=\"rows.length\" class=\"sums\">\n      <div><span>Tạm tính</span><span>{{ vnd(view.subtotal) }}</span></div>\n      <div v-if=\"view.discount\"><span>Voucher {{ view.voucher ? view.voucher.code : '' }}</span><span>-{{ vnd(view.discount) }}</span></div>\n    </div>\n  </div>\n</template>\n\n<script>\nexport default {\n  computed: {\n    view() { return (this.msg && this.msg.payload) || { items: [] }; },\n    rows() { return this.view.items || []; },\n  },\n  methods: {\n    vnd(n) { return String(Math.trunc(n || 0)).replace(/\\B(?=(\\d{3})+(?!\\d))/g, '.') + ' đ'; },\n    remove(sku) { this.send({ payload: { sku } }); },\n  },\n};\n</script>\n\n<style scoped>\n.cart table { width: 100%; border-collapse: collapse; }\n.cart th, .cart td { padding: 6px 8px; text-align: left; border-bottom: 1px solid #e0e0e0; }\n.cart .empty { margin: 8px 0; color: #757575; }\n.sums div { display: flex; justify-content: space-between; padding: 4px 8px; }\n</style>\n",
+        "storeOutMessages": true,
         "passthru": false,
-        "autocols": true,
-        "showSearch": false,
-        "deselect": true,
-        "selectionType": "none",
-        "columns": [],
-        "mobileBreakpoint": "sm",
-        "mobileBreakpointType": "defaults",
-        "action": "replace",
+        "resendOnRefresh": true,
+        "templateScope": "local",
         "className": "",
         "x": 680,
         "y": 200,
-        "wires": []
+        "wires": [
+            [
+                "fn_btn_remove"
+            ]
+        ]
     },
     {
         "id": "txt_total",
@@ -1773,7 +1777,7 @@
         "type": "function",
         "z": "tab_extras",
         "name": "receipt + order history",
-        "func": "// Runs on every checkout event.\n// Outputs: 1 Telegram request, 2 log, 3 order count today, 4 revenue today,\n// 5 recent orders table.\n// The log output carries deviceId/event/fields; the logging node stamps the time\n// and builds the line, exactly as the scan, checkout and clear nodes do.\n// The bot token is read here and travels only in msg.url, which the next change\n// node deletes right after the HTTP call, so it never reaches a log or a debug node.\nconst core = global.get('checkoutCore');\nlet order;\ntry {\n    order = typeof msg.payload === 'string' ? JSON.parse(msg.payload) : msg.payload;\n} catch (err) {\n    return null;\n}\n// This tab subscribes to the broker directly, so it repeats the ingest checks:\n// a retained checkout would be replayed on every reconnect, and a forged payload\n// would otherwise be written to the persistent history and to a Telegram message.\nif (msg.retain) return null;\nif (!order || typeof order !== 'object' || !order.orderId) return null;\nif (!Array.isArray(order.items) || order.items.length === 0) return null;\nif (!Number.isFinite(order.total) || !Number.isFinite(order.totalQty)) return null;\nif (!Number.isFinite(Date.parse(order.ts))) return null;\n\nconst deviceId = order.deviceId || String(msg.topic || '').split('/')[1] || 'unknown';\nif (!core.isValidDeviceId(deviceId)) return null;\nconst nowIso = new Date().toISOString();\n\n// Persistent history (default context store = localfilesystem), newest first.\nconst orders = core.appendOrder(global.get('orders'), order);\nglobal.set('orders', orders);\n\n// The receipt is sent for any device so the black-box tests can exercise it,\n// but the dashboard shows the demo device only, like every other widget.\nconst demoId = env.get('DEVICE_ID') || 'checkout01';\nconst shown = orders.filter((o) => o.deviceId === demoId);\nconst today = core.revenueToday(shown, nowIso);\n\nconst out = [null, null,\n    { payload: String(today.count) },\n    { payload: core.formatVnd(today.total) },\n    { payload: shown.slice(0, 10).map(core.orderRow) }];\n\nconst token = env.get('TELEGRAM_BOT_TOKEN');\nconst chatId = env.get('TELEGRAM_CHAT_ID');\nif (!token || !chatId) {\n    out[1] = { deviceId: deviceId, event: 'RECEIPT_SKIPPED', fields: { orderId: order.orderId, reason: 'telegram_not_configured' } };\n    return out;\n}\n\nout[0] = {\n    orderId: order.orderId,\n    deviceId: deviceId,\n    requestTimeout: 5000,\n    url: 'https://api.telegram.org/bot' + token + '/sendMessage',\n    payload: { chat_id: chatId, text: core.formatReceipt(order), parse_mode: 'HTML' },\n};\nreturn out;\n",
+        "func": "// Runs on every checkout event.\n// Outputs: 1 Telegram request, 2 log, 3 order count today, 4 revenue today,\n// 5 recent orders table.\n// The log output carries deviceId/event/fields; the logging node stamps the time\n// and builds the line, exactly as the scan, checkout and clear nodes do.\n// The bot token is read here and travels only in msg.url, which the next change\n// node deletes right after the HTTP call, so it never reaches a log or a debug node.\nconst core = global.get('checkoutCore');\nlet order;\ntry {\n    order = typeof msg.payload === 'string' ? JSON.parse(msg.payload) : msg.payload;\n} catch (err) {\n    return null;\n}\n// This tab subscribes to the broker directly, so it repeats the ingest checks:\n// a retained checkout would be replayed on every reconnect, and a forged payload\n// would otherwise be written to the persistent history and to a Telegram message.\nif (msg.retain) return null;\nif (!order || typeof order !== 'object' || !order.orderId) return null;\nif (!Array.isArray(order.items) || order.items.length === 0) return null;\nif (!Number.isFinite(order.total) || !Number.isFinite(order.totalQty)) return null;\nif (!Number.isFinite(Date.parse(order.ts))) return null;\n\nconst deviceId = order.deviceId || String(msg.topic || '').split('/')[1] || 'unknown';\nif (!core.isValidDeviceId(deviceId)) return null;\nconst nowIso = new Date().toISOString();\n\n// Persistent history (default context store = localfilesystem), newest first.\nconst orders = core.appendOrder(global.get('orders'), order);\nglobal.set('orders', orders);\n\n// The receipt is sent for any device so the black-box tests can exercise it,\n// but the dashboard shows the demo device only, like every other widget.\nconst demoId = env.get('DEVICE_ID') || 'checkout01';\nconst shown = orders.filter((o) => o.deviceId === demoId);\nconst today = core.revenueToday(shown, nowIso);\n\nconst out = [null, null,\n    { payload: String(today.count) },\n    { payload: core.formatVnd(today.total) },\n    { payload: shown.slice(0, 10).map(core.orderRow) }];\n\n// The demo device's orders go to Neon; once written, the revenue and recent\n// orders widgets are refreshed from Neon (the values above are shown meanwhile).\nconst neon = global.get('neon');\nif (neon && deviceId === demoId) {\n    neon.order({ ...order, deviceId }, nowIso);\n    if (neon.enabled) {\n        // Only the newest checkout may overwrite the widgets, and only once every\n        // queued record is in Neon; otherwise the local values above stay.\n        const refresh = (context.get('neonRefresh') || 0) + 1;\n        context.set('neonRefresh', refresh);\n        neon.flushNow()\n            .then(() => (neon.pending() === 0\n                ? Promise.all([neon.recentOrders(demoId, 10), neon.revenueToday(demoId, nowIso)])\n                : null))\n            .then((rows) => {\n                if (!rows || refresh !== context.get('neonRefresh')) return;\n                const [recent, todayDb] = rows;\n                node.send([null, null,\n                    { payload: String(todayDb.count) },\n                    { payload: core.formatVnd(todayDb.total) },\n                    { payload: recent.map(core.orderRow) }]);\n            })\n            .catch((err) => node.warn('Neon read failed, keeping local history: ' + (err.code || err.name)));\n    }\n}\n\nconst token = env.get('TELEGRAM_BOT_TOKEN');\nconst chatId = env.get('TELEGRAM_CHAT_ID');\nif (!token || !chatId) {\n    out[1] = { deviceId: deviceId, event: 'RECEIPT_SKIPPED', fields: { orderId: order.orderId, reason: 'telegram_not_configured' } };\n    return out;\n}\n\nout[0] = {\n    orderId: order.orderId,\n    deviceId: deviceId,\n    requestTimeout: 5000,\n    url: 'https://api.telegram.org/bot' + token + '/sendMessage',\n    payload: { chat_id: chatId, text: core.formatReceipt(order), parse_mode: 'HTML' },\n};\nreturn out;\n",
         "outputs": 5,
         "timeout": 0,
         "noerr": 0,
@@ -1967,7 +1971,7 @@
         "type": "function",
         "z": "tab_extras",
         "name": "nạp lại doanh thu",
-        "func": "// The order history is persisted, so after a restart the widgets must show it\n// again instead of staying blank until the next checkout.\n// Outputs: 1 order count today, 2 revenue today, 3 recent orders table.\nconst core = global.get('checkoutCore');\nconst demoId = env.get('DEVICE_ID') || 'checkout01';\nconst shown = (global.get('orders') || []).filter((o) => o.deviceId === demoId);\nconst today = core.revenueToday(shown, new Date().toISOString());\nreturn [\n    { payload: String(today.count) },\n    { payload: core.formatVnd(today.total) },\n    { payload: shown.slice(0, 10).map(core.orderRow) },\n];\n",
+        "func": "// After a restart the widgets show the order history again instead of staying\n// blank until the next checkout: the local copy at once, Neon when it answers.\n// Outputs: 1 order count today, 2 revenue today, 3 recent orders table.\nconst core = global.get('checkoutCore');\nconst neon = global.get('neon');\nconst demoId = env.get('DEVICE_ID') || 'checkout01';\nconst nowIso = new Date().toISOString();\nconst shown = (global.get('orders') || []).filter((o) => o.deviceId === demoId);\nconst today = core.revenueToday(shown, nowIso);\nif (neon && neon.enabled) {\n    // Orders still waiting in the outbox are sent first, so Neon is complete when read.\n    neon.flushNow()\n        .then(() => (neon.pending() === 0\n            ? Promise.all([neon.recentOrders(demoId, 10), neon.revenueToday(demoId, nowIso)])\n            : Promise.reject(Object.assign(new Error('outbox not empty'), { code: 'PENDING' }))))\n        .then(([recent, todayDb]) => node.send([\n            { payload: String(todayDb.count) },\n            { payload: core.formatVnd(todayDb.total) },\n            { payload: recent.map(core.orderRow) },\n        ]))\n        .catch((err) => node.warn('Neon read failed, showing local history: ' + (err.code || err.name)));\n}\nreturn [\n    { payload: String(today.count) },\n    { payload: core.formatVnd(today.total) },\n    { payload: shown.slice(0, 10).map(core.orderRow) },\n];\n",
         "outputs": 3,
         "timeout": 0,
         "noerr": 0,
@@ -2026,6 +2030,94 @@
         ],
         "x": 900,
         "y": 380,
+        "wires": []
+    },
+    {
+        "id": "lo_remove",
+        "type": "link out",
+        "z": "tab_ingest",
+        "name": "remove-request",
+        "mode": "link",
+        "links": [
+            "li_remove"
+        ],
+        "x": 665,
+        "y": 240,
+        "wires": []
+    },
+    {
+        "id": "li_remove",
+        "type": "link in",
+        "z": "tab_logic",
+        "name": "remove-request",
+        "links": [
+            "lo_remove",
+            "lo_dash_remove"
+        ],
+        "x": 120,
+        "y": 540,
+        "wires": [
+            [
+                "fn_remove"
+            ]
+        ]
+    },
+    {
+        "id": "fn_remove",
+        "type": "function",
+        "z": "tab_logic",
+        "name": "remove one item (R9)",
+        "func": "// R9: take one unit of a product back out of the cart (dashboard \"-1\" or an\n// MQTT request). Outputs: 1 MQTT downlink/app messages, 2 log.\nconst core = global.get('checkoutCore');\nconst deviceId = msg.deviceId;\nconst sku = msg.payload.sku;\nconst now = new Date().toISOString();\nconst carts = global.get('carts') || {};\nconst result = core.removeItem(carts[deviceId], sku);\nconst base = 'smartcheckout/' + deviceId + '/';\nconst out = [];\nif (result.result === 'REMOVED') {\n    result.cart.updatedAt = now;\n    carts[deviceId] = result.cart;\n    global.set('carts', carts);\n    out.push({ topic: base + 'display', payload: result.display, qos: 1, retain: false });\n    out.push({ topic: base + 'cart', payload: core.cartView(deviceId, result.cart, now), qos: 1, retain: true });\n}\nif (result.alert) {\n    out.push({ topic: base + 'alert', payload: { deviceId, ...result.alert, ts: now }, qos: 1, retain: false });\n}\nconst total = core.cartView(deviceId, result.cart, now).total;\nconst log = { deviceId, event: result.result === 'REMOVED' ? 'ITEM_REMOVED' : 'REMOVE_REJECTED', fields: { sku, total, source: msg.leaf } };\nreturn [out, log];\n",
+        "outputs": 2,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 340,
+        "y": 540,
+        "wires": [
+            [
+                "out_mqtt"
+            ],
+            [
+                "lo_log_logic"
+            ]
+        ],
+        "info": ""
+    },
+    {
+        "id": "fn_btn_remove",
+        "type": "function",
+        "z": "tab_dashboard",
+        "name": "request remove",
+        "func": "// Dashboard \"-1\" -> the same link-in as an MQTT remove request, so the logic stays in one place.\nreturn { deviceId: env.get('DEVICE_ID') || 'checkout01', leaf: 'dashboard', payload: { action: 'remove', sku: msg.payload && msg.payload.sku } };\n",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 900,
+        "y": 200,
+        "wires": [
+            [
+                "lo_dash_remove"
+            ]
+        ],
+        "info": ""
+    },
+    {
+        "id": "lo_dash_remove",
+        "type": "link out",
+        "z": "tab_dashboard",
+        "name": "remove-request",
+        "mode": "link",
+        "links": [
+            "li_remove"
+        ],
+        "x": 1080,
+        "y": 200,
         "wires": []
     }
 ]
