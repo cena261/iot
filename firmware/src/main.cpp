@@ -132,7 +132,7 @@ void handleMqttCommand(const char *command) {
     Serial.println("RX_INVALID|topic=command|");
     return;
   }
-  Serial.printf("RX|command|cmd=%s|\n", command);
+  Serial.printf("RX|command|cmd=%s|\r\n", command);
 }
 
 void handleMqttDisplay(const DisplayMessage &message) {
@@ -151,7 +151,7 @@ void handleMqttDisplay(const DisplayMessage &message) {
     feedbackActive = false;
     buzzerActive = false;
   }
-  Serial.printf("RX|display|type=%s|line1=%s|line2=%s|ms=%lu|\n",
+  Serial.printf("RX|display|type=%s|line1=%s|line2=%s|ms=%lu|\r\n",
                 message.type, message.line1, message.line2,
                 static_cast<unsigned long>(millis()));
 }
@@ -182,14 +182,14 @@ void updateResponseTimer() {
   responsePending = false;
   showLocalMessage("NO RESPONSE", "CHECK SERVER", LOCAL_MESSAGE_HOLD_MS);
   setFeedback(false, OFFLINE_FEEDBACK_MS);
-  Serial.printf("NO_RESPONSE|after=%s|\n", responseAfter);
+  Serial.printf("NO_RESPONSE|after=%s|\r\n", responseAfter);
 }
 
 // Inputs are never queued while offline; the customer retries once linked.
 void rejectOffline(const char *input) {
   showLocalMessage("OFFLINE", "PLEASE WAIT", OFFLINE_FEEDBACK_MS);
   setFeedback(false, OFFLINE_FEEDBACK_MS);
-  Serial.printf("%s_REJECTED|reason=offline|\n", input);
+  Serial.printf("%s_REJECTED|reason=offline|\r\n", input);
 }
 
 void canonicalizeWokwiUid(char *uid, size_t uidSize) {
@@ -271,7 +271,7 @@ void publishIrChange(int value) {
   const uint32_t sequence = inputSequence + 1;
   if (!mqttLink.publishSensor("ir", value, sequence, inputMs)) return;
   inputSequence = sequence;
-  Serial.printf("TX|sensor|type=ir|value=%d|seq=%lu|ms=%lu|\n", value,
+  Serial.printf("TX|sensor|type=ir|value=%d|seq=%lu|ms=%lu|\r\n", value,
                 static_cast<unsigned long>(sequence),
                 static_cast<unsigned long>(inputMs));
 }
@@ -287,7 +287,7 @@ void publishButton(const char *value) {
   inputSequence = sequence;
   expectResponse("button");
   Serial.printf(
-      "TX|sensor|type=button|value=%s|seq=%lu|ms=%lu|\n", value,
+      "TX|sensor|type=button|value=%s|seq=%lu|ms=%lu|\r\n", value,
       static_cast<unsigned long>(sequence),
       static_cast<unsigned long>(inputMs));
 }
@@ -304,7 +304,7 @@ void readRfid() {
   if (mqttLink.publishRfid(uid, sequence, inputMs)) {
     inputSequence = sequence;
     expectResponse("rfid");
-    Serial.printf("TX|rfid|uid=%s|seq=%lu|ms=%lu|\n", uid,
+    Serial.printf("TX|rfid|uid=%s|seq=%lu|ms=%lu|\r\n", uid,
                   static_cast<unsigned long>(sequence),
                   static_cast<unsigned long>(inputMs));
   } else {

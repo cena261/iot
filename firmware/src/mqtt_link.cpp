@@ -79,7 +79,7 @@ void MqttLink::loop() {
   if (linkUp_) {
     // The broker or the network closed a working session.
     linkUp_ = false;
-    Serial.printf("MQTT_DOWN|rc=%d|\n", client_.state());
+    Serial.printf("MQTT_DOWN|rc=%d|\r\n", client_.state());
     nextAttemptAt_ = millis();
   }
 
@@ -101,7 +101,7 @@ void MqttLink::serviceWifiAndTime() {
       if (linkUp_) {
         linkUp_ = false;
         client_.disconnect();
-        Serial.printf("MQTT_DOWN|rc=%d|\n", MQTT_CONNECTION_LOST);
+        Serial.printf("MQTT_DOWN|rc=%d|\r\n", MQTT_CONNECTION_LOST);
       }
       lastWifiRetryAt_ = millis();
     } else if (millis() - lastWifiRetryAt_ >= AppConfig::WIFI_RETRY_MS) {
@@ -113,7 +113,7 @@ void MqttLink::serviceWifiAndTime() {
 
   if (!wifiReady_) {
     wifiReady_ = true;
-    Serial.printf("WIFI_OK|ip=%s|\n", WiFi.localIP().toString().c_str());
+    Serial.printf("WIFI_OK|ip=%s|\r\n", WiFi.localIP().toString().c_str());
     requestTime();
   }
 
@@ -148,7 +148,7 @@ void MqttLink::attemptConnect() {
       clientId, AppConfig::MQTT_USER_VALUE, AppConfig::MQTT_PASS_VALUE,
       statusTopic, 1, true, offlinePayload, true);
   if (!connected) {
-    Serial.printf("MQTT_DOWN|rc=%d|\n", client_.state());
+    Serial.printf("MQTT_DOWN|rc=%d|\r\n", client_.state());
     scheduleRetry();
     return;
   }
@@ -161,7 +161,7 @@ void MqttLink::attemptConnect() {
   connectedAt_ = millis();
   retryDelayMs_ = 1000;
   publishStatus();
-  Serial.printf("MQTT_OK|reconnects=%lu|\n",
+  Serial.printf("MQTT_OK|reconnects=%lu|\r\n",
                 static_cast<unsigned long>(reconnects_));
 }
 
@@ -321,5 +321,5 @@ bool MqttLink::publishJson(const char *leaf, const char *payload,
 void MqttLink::printInvalid(const char *topic) const {
   const char *leaf = strrchr(topic, '/');
   leaf = leaf == nullptr ? topic : leaf + 1;
-  Serial.printf("RX_INVALID|topic=%s|\n", leaf);
+  Serial.printf("RX_INVALID|topic=%s|\r\n", leaf);
 }
