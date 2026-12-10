@@ -234,7 +234,6 @@ function guideOrder() {
     cart = scan(cart, uid, ms).cart;
     ms += 500;
   }
-  // 13:05:09 UTC is 20:05:09 in Vietnam.
   return core.applyCheckout(cart, 'ORD-20260921-0003', '2026-09-21T13:05:09.000Z').order;
 }
 
@@ -318,7 +317,6 @@ test('scanClockRestarted detects a device whose millis() may have restarted', ()
   const online = { online: true, uptimeS: 11 };
   assert.equal(core.scanClockRestarted(undefined, undefined, online), true, 'first seen');
   assert.equal(core.scanClockRestarted(true, 40, online), true, 'uptime went down');
-  // Two boots can report the same uptime at connect; coming back after offline is enough.
   assert.equal(core.scanClockRestarted(false, 11, online), true, 'back online after offline');
   assert.equal(core.scanClockRestarted(true, 11, { online: true, uptimeS: 30 }), false, 'ping while online');
   assert.equal(core.scanClockRestarted(true, 11, { online: false }), false, 'going offline');
@@ -369,11 +367,8 @@ test('revenueToday counts only orders from the same Vietnam day', () => {
   const orders = [
     { orderId: 'a', total: 30000, ts: '2026-09-21T13:05:09.000Z' },
     { orderId: 'b', total: 12000, ts: '2026-09-21T01:00:00.000Z' },
-    // 17:30 UTC on the 20th is already 00:30 on the 21st in Vietnam.
     { orderId: 'c', total: 5000, ts: '2026-09-20T17:30:00.000Z' },
-    // 16:59 UTC on the 21st is still the 21st (23:59) in Vietnam.
     { orderId: 'd', total: 1000, ts: '2026-09-21T16:59:00.000Z' },
-    // 17:00 UTC on the 21st is already the 22nd in Vietnam.
     { orderId: 'e', total: 7000, ts: '2026-09-21T17:00:00.000Z' },
   ];
   const now = '2026-09-21T13:05:09.000Z';
@@ -406,7 +401,6 @@ test('redactSecrets removes a Telegram token whatever its shape', () => {
   assert.ok(!redacted.includes('123456:AA-bb_CC'), redacted);
   assert.ok(!redacted.includes('api.telegram.org'), redacted);
 
-  // A mistyped token in .env has no colon, so a token-shaped rule alone would miss it.
   const malformed = 'Error: getaddrinfo ENOTFOUND https://api.telegram.org/botWRONGTOKENVALUE/sendMessage';
   const redacted2 = core.redactSecrets(malformed);
   assert.ok(!redacted2.includes('WRONGTOKENVALUE'), redacted2);

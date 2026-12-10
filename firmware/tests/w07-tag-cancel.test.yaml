@@ -1,7 +1,6 @@
 name: 'Smart Checkout W7 IR then tag read, no timeout (R4 cancel)'
 version: 1
 author: 'Topic 51 Smart Checkout'
-# Run with --fail-text 'RX|display|type=TAG_TIMEOUT|' so any timeout fails the run.
 steps:
   - wait-serial: 'MQTT_OK|reconnects=0|'
   - set-control: { part-id: irSensor, control: pressed, value: 1 }
@@ -12,9 +11,4 @@ steps:
   - set-control: { part-id: rfid1, control: tagPresent, value: 1 }
   - wait-serial: 'RX|display|type=PRODUCT_ADDED|'
   - set-control: { part-id: rfid1, control: tagPresent, value: 0 }
-  # Past the Node-RED tag window (5 s rule + 5 s network margin): a timeout
-  # would have been printed by now and --fail-text would fail the run.
-  # Checkout itself is covered by w05-middleware and the black-box tests; it is
-  # not repeated here because a slow cloud simulation can let the broker drop
-  # the idle connection (keepalive is counted in simulated time).
   - delay: 12000ms

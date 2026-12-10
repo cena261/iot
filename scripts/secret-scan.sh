@@ -1,8 +1,4 @@
 #!/bin/bash
-# Value-based secret scan over the git index (tracked + staged files).
-# Fails if a .env file is tracked/staged, if any secret value from .env appears
-# in an indexed file (including inside .docx/.pptx), or if a Wokwi token leaks.
-# Prints only SECRET_SCAN_FAIL|key=<KEY>|file=<path> per hit, never the value.
 set -euo pipefail
 
 REPO_ROOT="$(git rev-parse --show-toplevel)"
@@ -17,8 +13,6 @@ fail() {
   failures=$((failures + 1))
 }
 
-# Runs git grep over the index; exit 1 means "no match", anything higher is a
-# scanner error and fails the scan instead of being mistaken for a clean result.
 grep_index() {
   local label="$1" out rc
   shift
@@ -40,7 +34,6 @@ is_scanned_key() {
   return 1
 }
 
-# 1. No .env file (other than .env.example) may be tracked or staged.
 while IFS= read -r path; do
   [ -n "$path" ] || continue
   base="${path##*/}"
@@ -48,7 +41,6 @@ while IFS= read -r path; do
   fail ENV_FILE "$path"
 done < <({ git ls-files; git diff --cached --name-only --diff-filter=ACMR; } | sort -u | grep -E '(^|/)\.env($|\.)' || true)
 
-# 2. Collect secret values from the env file (parsed, never sourced or exported).
 if [ -e "$env_file" ]; then
   while IFS= read -r line || [ -n "$line" ]; do
     line="${line%$'\r'}"
@@ -66,7 +58,6 @@ if [ -e "$env_file" ]; then
   done < "$env_file"
 fi
 
-# 3. Wokwi token from Keychain (skipped when absent).
 wokwi_token="$(security find-generic-password -a "$(id -un)" -s WOKWI_CLI_TOKEN -w 2>/dev/null || true)"
 if [ -n "$wokwi_token" ]; then
   keys+=("WOKWI_CLI_TOKEN")
@@ -80,7 +71,6 @@ done
 
 grep_index WOKWI_TOKEN_PATTERN -E 'wok_[[:alnum:]]{20,}'
 
-# 4. Office documents: search the unzipped XML of indexed .docx/.pptx files.
 if [ "${#values[@]}" -gt 0 ]; then
   while IFS= read -r path; do
     [ -n "$path" ] || continue

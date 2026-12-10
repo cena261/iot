@@ -1,16 +1,10 @@
-// Checks one end-to-end run from its MQTT capture (JSONL, one
-// {rxMs, topic, retain, payload} per line) and the device serial log.
-// Usage: node tests/e2e/assert-e2e-log.mjs <mqtt.jsonl> <serial.log>
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 export const LATENCY_CEILING_MS = 4000;
-// Displays that answer a scan. CART_CLEARED answers one only for the manager
-// card; TAG_TIMEOUT, ITEM_REMOVED, EMPTY_CART, etc. never do.
 const SCAN_REPLY_TYPES = new Set(['PRODUCT_ADDED', 'DUPLICATE', 'UNKNOWN_ITEM', 'VOUCHER_APPLIED', 'VOUCHER_REJECTED']);
 const MANAGER_LINE = 'MANAGER CLEAR';
 const REQUIRED_ALERTS = ['DUPLICATE_SCAN', 'UNKNOWN_UID', 'MANAGER_CLEAR', 'TAG_TIMEOUT', 'EMPTY_CART'];
-// Outcomes that only the voucher, the "-1" request and the held Confirm produce.
 const REQUIRED_DISPLAYS = ['VOUCHER_APPLIED', 'ITEM_REMOVED'];
 
 function isScanReply(type, line1) {
@@ -40,8 +34,6 @@ export function parseCapture(text) {
     .sort((x, y) => x.rxMs - y.rxMs);
 }
 
-// Wokwi's serial log can join several records on one line, so records are
-// found by pattern and ordered by their position in the text.
 export function parseSerial(text) {
   const events = [];
   for (const m of text.matchAll(/TX\|rfid\|uid=([0-9A-F]+)\|seq=(\d+)\|ms=(\d+)\|/g)) {
@@ -56,11 +48,6 @@ export function parseSerial(text) {
   return events.sort((x, y) => x.at - y.at);
 }
 
-// The device and Node-RED handle scans one at a time and in order, so the
-// k-th scan reply answers the k-th scan. On the laptop (A) the scan and its
-// reply come from two publishers, so the broker may deliver them in either
-// order within a few ms: A is clamped at 0. On the device clock (B) a reply
-// can never precede its scan.
 function pairScans(scans, replies, label, failures, { clampAtZero = false } = {}) {
   const latencies = [];
   let negative = false;
@@ -90,7 +77,6 @@ export function assertE2e(capture, serialText) {
   if (checkouts.length !== 1) {
     failures.push(`checkout-count=${checkouts.length}`);
   } else {
-    // Guide cart (30,000 VND) with the 10% voucher: 27,000 VND.
     const order = checkouts[0].payload;
     const skus = new Set((order.items || []).map((item) => item.sku));
     if (order.subtotal !== 30000 || order.discount !== 3000 || order.voucherCode !== 'GIAM10' || order.total !== 27000
@@ -111,8 +97,6 @@ export function assertE2e(capture, serialText) {
     failures.push('missing-held-confirm');
   }
 
-  // A live online status during the run, and the live LWT after the last device
-  // event. Earlier live offline/online pairs are broker drops that recovered.
   const statuses = onLeaf('status');
   if (!statuses.some((m) => m.payload.online === true)) failures.push('no-live-online-status');
   const deviceEvents = live.filter((m) => DEVICE_EVENTS.has(leafOf(m.topic)));
@@ -121,16 +105,11 @@ export function assertE2e(capture, serialText) {
   if (!lastStatus || lastStatus.payload.online !== false || lastStatus.rxMs < lastDeviceMs) {
     failures.push('no-terminal-lwt');
   }
-  // Reconnects: the device's own counter (it also sees a drop during the final
-  // wait), or live offline statuses seen between this run's first online status
-  // and the last device event, whichever is larger.
   const firstOnlineMs = (statuses.find((m) => m.payload.online === true) || { rxMs: Infinity }).rxMs;
   const midRunOfflines = statuses.filter(
     (m) => m.payload.online === false && m.rxMs > firstOnlineMs && m.rxMs < lastDeviceMs,
   ).length;
 
-  // A: broker + middleware as seen from the laptop (receive times of the
-  // device's rfid and of the reply display). B: device round trip (device clock).
   const latencyA = pairScans(
     onLeaf('rfid').map((m) => m.rxMs),
     onLeaf('display').filter((m) => isScanReply(m.payload.type, m.payload.line1)).map((m) => m.rxMs),

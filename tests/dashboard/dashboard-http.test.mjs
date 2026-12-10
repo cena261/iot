@@ -1,5 +1,3 @@
-// Dashboard login checks: the page is behind httpNodeAuth, and socket.io
-// namespace connects are rejected without the dashboard login.
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -12,8 +10,6 @@ const AUTH = basic(process.env.DASHBOARD_USER, process.env.DASHBOARD_PASS);
 const WRONG_PASS = basic(process.env.DASHBOARD_USER, `${process.env.DASHBOARD_PASS}-wrong`);
 const WRONG_USER = basic(`${process.env.DASHBOARD_USER}-wrong`, process.env.DASHBOARD_PASS);
 
-// Opens an engine.io polling session, sends the socket.io namespace connect
-// ("40") and returns the next poll body, which carries the connect result.
 async function namespaceConnect(headers) {
   const open = await (await fetch(SOCKET, { headers })).text();
   assert.match(open, /^0\{"sid"/, 'engine.io open packet expected');

@@ -1,11 +1,8 @@
 #!/bin/bash
-# Loopback pub/sub against HiveMQ Cloud over TLS with the tester credential.
-# Prints MQTT_SMOKE_OK on success, MQTT_SMOKE_FAIL (exit 1) otherwise.
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"
-# shellcheck source=load-env.sh
 . "$REPO_ROOT/scripts/load-env.sh"
 
 topic="smartcheckout/smoke/$(date +%s)"

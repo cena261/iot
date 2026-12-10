@@ -1,14 +1,9 @@
 'use strict';
 
-// Pure cart/checkout logic for the Node-RED middleware. Function nodes reach it
-// through global.get('checkoutCore'); unit tests load it directly. Every
-// function returns new objects and never mutates its inputs, so carts can be
-// stored in Node-RED context as plain JSON.
-
 const DUPLICATE_WINDOW_MS = 2000;
 const LCD_WIDTH = 16;
 const HOLD_MS = {
-  PRODUCT_ADDED: 10000, // long hold keeps the running total visible between scans
+  PRODUCT_ADDED: 10000,
   DUPLICATE: 3000,
   UNKNOWN_ITEM: 3000,
   EMPTY_CART: 3000,
@@ -21,7 +16,6 @@ const HOLD_MS = {
 };
 const UID_PATTERN = /^[0-9A-F]{8,14}$/;
 const DEVICE_ID_PATTERN = /^[A-Za-z0-9_-]{1,32}$/;
-// Device ids become object keys in Node-RED context, so prototype names are refused.
 const RESERVED_DEVICE_IDS = ['sys', '__proto__', 'constructor', 'prototype'];
 const TAG_WINDOW_MS = 5000;
 const SENSOR_TYPES = ['ir', 'button'];
@@ -51,8 +45,6 @@ function lcdTotal(n) {
   return `TOTAL ${groupThousands(n, ',')}`.slice(0, LCD_WIDTH);
 }
 
-// LCD1602 has no Vietnamese glyphs and the device rejects '|' (serial token
-// separator), so display text is reduced to printable ASCII without '|'.
 function lcdText(text) {
   return String(text)
     .normalize('NFD')
@@ -73,8 +65,6 @@ function cartItems(cart) {
   }));
 }
 
-// A voucher takes either a percentage or a fixed amount off the subtotal, and
-// never more than the subtotal itself.
 function discountFor(voucher, subtotal) {
   if (!voucher || subtotal <= 0) return 0;
   const raw = voucher.percent ? Math.round((subtotal * voucher.percent) / 100) : voucher.amount || 0;
@@ -96,8 +86,6 @@ function cartTotals(cart) {
   };
 }
 
-// Product DB entries without a kind are ordinary products, so an older
-// products.json keeps working.
 function tagKind(entry) {
   return entry.kind || 'product';
 }
@@ -114,9 +102,6 @@ function display(type, line1, line2, led, beep, extra) {
   };
 }
 
-// R7: the manager card empties the cart at the counter, so a cashier can start
-// over without the dashboard. Duplicate timestamps survive, so holding the card
-// on the reader does not clear the next customer's first item.
 function applyManagerCard(cart, uid) {
   const next = emptyCart();
   next.lastScan = cart.lastScan;
@@ -128,8 +113,6 @@ function applyManagerCard(cart, uid) {
   };
 }
 
-// R8: one voucher per cart, and only once the cart holds at least one item.
-// `cart` is applyScan's private copy, so it is updated in place.
 function applyVoucher(cart, uid, voucher) {
   const { items, total } = cartTotals(cart);
   const reason = items.length === 0 ? 'EMPTY_CART' : cart.voucher ? 'ONE_PER_CART' : null;
@@ -160,14 +143,10 @@ function applyVoucher(cart, uid, voucher) {
   };
 }
 
-// R1 + R2: a scan either adds an item, is ignored as a duplicate (same UID
-// within 2 s on the device clock) or is rejected as an unknown tag. Manager and
-// voucher cards (R7, R8) pass the same duplicate rule first.
 function applyScan(cart, uid, products, eventMs) {
   const next = copyCart(cart);
   const last = next.lastScan[uid];
   const elapsed = eventMs - last;
-  // A negative gap means the device clock restarted, so it is not a duplicate.
   if (last !== undefined && elapsed >= 0 && elapsed < DUPLICATE_WINDOW_MS) {
     const { total } = cartTotals(next);
     return {
@@ -210,11 +189,8 @@ function applyScan(cart, uid, products, eventMs) {
   };
 }
 
-// R9: the dashboard takes one unit of a product back out of the cart. The
-// voucher goes with the last item, because a voucher needs a non-empty cart.
 function removeItem(cart, sku) {
   const next = copyCart(cart);
-  // sku comes from the dashboard, so only the cart's own keys count.
   const line = Object.hasOwn(next.items, sku) ? next.items[sku] : null;
   if (!line) {
     return {
@@ -238,8 +214,6 @@ function removeItem(cart, sku) {
   };
 }
 
-// R3: checkout validation. An empty cart is refused; otherwise the order is
-// returned and the cart reset.
 function applyCheckout(cart, orderId, nowIso) {
   const current = copyCart(cart);
   const { items, totalQty, subtotal, discount, voucher, total } = cartTotals(current);
@@ -281,18 +255,11 @@ function isValidDeviceId(deviceId) {
   return typeof deviceId === 'string' && DEVICE_ID_PATTERN.test(deviceId) && !RESERVED_DEVICE_IDS.includes(deviceId);
 }
 
-// R4: true when the device accepted a tag within 5 s before this IR edge
-// (device clock), i.e. the item was already scanned before it broke the beam.
 function tagReadRecently(cart, irMs) {
   if (!cart || !Number.isInteger(irMs)) return false;
   return Object.values(cart.lastScan || {}).some((scanMs) => irMs - scanMs >= 0 && irMs - scanMs < TAG_WINDOW_MS);
 }
 
-// The duplicate rule compares device millis(), which restarts when the device
-// reboots. A reboot cannot be told apart from a network reconnect (both come
-// back online with a small uptime), so old scan timestamps are dropped when the
-// device is new to this Node-RED run, its uptime went down, or it comes back
-// after being offline.
 function scanClockRestarted(prevOnline, prevUptimeS, status) {
   if (status.online !== true) return false;
   if (prevOnline === false || prevUptimeS === undefined) return true;
@@ -303,7 +270,6 @@ function tagTimeoutDisplay() {
   return display('TAG_TIMEOUT', 'TAG NOT FOUND', 'SCAN AGAIN', 'red', 'error');
 }
 
-// R6: device ids whose cart is SCANNING with no activity for timeoutMs.
 function findAbandoned(carts, nowMs, timeoutMs) {
   return Object.entries(carts || {})
     .filter(([, cart]) => cart && cart.state === 'SCANNING' && cart.updatedAt)
@@ -311,8 +277,6 @@ function findAbandoned(carts, nowMs, timeoutMs) {
     .map(([deviceId]) => deviceId);
 }
 
-// R5: alert-worthy change of a device status. Retained messages (replayed when
-// Node-RED reconnects) only update state; a first-ever online is not a recovery.
 function deviceStatusEvent(prevOnline, status, retained) {
   if (retained) return null;
   if (status.online === false && prevOnline !== false) return 'DEVICE_OFFLINE';
@@ -348,7 +312,6 @@ function reject(reason, deviceId, leaf) {
   return { ok: false, deviceId, leaf, reason };
 }
 
-// Every message from the broker passes through here before any rule runs.
 function validateEvent(topic, payload) {
   const parts = String(topic).split('/');
   if (parts.length !== 3 || parts[0] !== 'smartcheckout') return reject('bad-topic');
@@ -374,7 +337,6 @@ function validateEvent(topic, payload) {
   return { ok: true, deviceId, leaf };
 }
 
-// Dashboard helpers (Vietnamese labels, money as 30.000 đ, time in Vietnam).
 const VN_TIME = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'Asia/Ho_Chi_Minh',
   hour: '2-digit',
@@ -416,8 +378,6 @@ function receiptLines(order) {
   ];
 }
 
-// Telegram receipt. parse_mode is HTML, so any text coming
-// from the Product DB is escaped before it reaches the message.
 function escapeHtml(text) {
   return String(text)
     .replace(/&/g, '&amp;')
@@ -425,9 +385,6 @@ function escapeHtml(text) {
     .replace(/>/g, '&gt;');
 }
 
-// Error text from the HTTP node can quote the request URL, which carries the bot
-// token. The path rule catches a mistyped token too, which a token-shaped
-// pattern alone would miss.
 function redactSecrets(value) {
   return String(value)
     .replace(/\/bot[^/\s]+\//g, '/bot<redacted>/')
@@ -453,14 +410,10 @@ function formatReceipt(order) {
   return lines.join('\n');
 }
 
-// Order history kept newest-first and capped, so the context store cannot grow
-// without bound between demos.
 function appendOrder(orders, order) {
   return [order, ...(Array.isArray(orders) ? orders : [])].slice(0, ORDER_HISTORY_LIMIT);
 }
 
-// "Today" is the calendar day in Vietnam, not UTC: an order at 00:30 local is
-// still today even though UTC is still on the previous date.
 function revenueToday(orders, nowIso) {
   const today = VN_DATE.format(new Date(nowIso));
   return (Array.isArray(orders) ? orders : []).reduce(

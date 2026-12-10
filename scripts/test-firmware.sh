@@ -1,7 +1,4 @@
 #!/bin/bash
-# Build, lint and run one Wokwi scenario for the firmware.
-# Usage: scripts/test-firmware.sh [--timeout MS] [--fail-text TEXT] [--serial-log FILE] [--clear-cart] <scenario>
-#   <scenario> is relative to firmware/ (e.g. tests/w05-middleware.test.yaml).
 set -euo pipefail
 
 usage() {
@@ -31,13 +28,11 @@ done
 [ -f "$REPO_ROOT/firmware/$scenario" ] || { printf 'scenario not found: firmware/%s\n' "$scenario" >&2; exit 2; }
 
 cd "$REPO_ROOT"
-# shellcheck source=load-env.sh
 . "$REPO_ROOT/scripts/load-env.sh"
 
 .venv/bin/pio run -d firmware -e esp32dev
 scripts/wokwi.sh lint --warnings-as-errors firmware
 
-# Empty the device cart in Node-RED so the scenario starts from a known state.
 if [ "$clear_cart" -eq 1 ]; then
   device_id="${DEVICE_ID:-checkout01}"
   mqtt_opts=(-h "$HIVEMQ_HOST" -p "${HIVEMQ_PORT:-8883}" --cafile certs/isrgrootx1.pem

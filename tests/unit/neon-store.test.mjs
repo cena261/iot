@@ -10,7 +10,6 @@ const { createStore, catalogFromRows, rowsFromCatalog, orderUid } = require('../
 const CATALOG = require('../../middleware/node-red/data/products.json');
 const quiet = { info() {}, warn() {} };
 
-// A pool stand-in that records every statement; `failWith` makes connect() fail.
 function fakePool({ failWith, delayMs = 0, failConnects = 0 } = {}) {
   const statements = [];
   let connects = 0;
@@ -117,8 +116,6 @@ const ORDER = {
 };
 
 test('flushNow writes a record queued while an earlier flush was failing', async () => {
-  // The first flush fails (Neon asleep) after the order is queued; returning that
-  // flush alone would leave the order unsent when flushNow() resolves.
   const { dir, path } = tempOutbox();
   const store = createStore({ pool: fakePool({ failConnects: 1 }), outboxPath: path, log: quiet });
   store.event({ ts: ORDER.ts, deviceId: 'checkout01', event: 'CHECKOUT_SUCCESS' });

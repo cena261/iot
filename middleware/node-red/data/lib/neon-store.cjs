@@ -1,33 +1,20 @@
 'use strict';
 
-// Neon PostgreSQL access for the middleware. Writes (orders, event log) are
-// appended to a durable JSONL outbox first and flushed in batches by a timer,
-// so checkout keeps working while Neon is asleep or unreachable. Reads (Product
-// DB, recent orders, today's revenue) are plain queries; their callers fall back
-// to products.json and the Node-RED context when a read fails.
-// Records hold only order and log fields; never put a credential into them,
-// because they are stored permanently.
-
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 
 const SCHEMA_PATTERN = /^[a-z_][a-z0-9_]{0,30}$/;
 
-// The same checkout always maps to the same order_uid, so a replayed checkout
-// message cannot insert a second order (a restart that reuses an order id still
-// differs by its timestamp).
 function orderUid(order) {
   const hex = crypto.createHash('sha256').update(`${order.deviceId}|${order.orderId}|${order.ts}`).digest('hex');
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }
 
 function toPgUrl(url) {
-  // pg treats sslmode=require as verify-full and warns; spell it out instead.
   return url.replace('sslmode=require', 'sslmode=verify-full');
 }
 
-// Rows from checkout.products, shaped like products.json (keyed by UID).
 function catalogFromRows(rows) {
   const catalog = {};
   for (const row of rows) {
@@ -44,7 +31,6 @@ function catalogFromRows(rows) {
   return catalog;
 }
 
-// products.json entries as checkout.products rows (used to seed the table).
 function rowsFromCatalog(catalog) {
   return Object.entries(catalog).map(([uid, entry]) => ({
     uid,
@@ -103,9 +89,6 @@ function createStore({
     fs.renameSync(tmp, outboxPath);
   }
 
-  // Startup: reload records a previous process persisted but never flushed, then
-  // rewrite the file so a line cut off by a crash cannot swallow the next record.
-  // An unwritable outbox only costs durability; it must not stop Node-RED.
   try {
     fs.mkdirSync(path.dirname(outboxPath), { recursive: true });
     if (fs.existsSync(outboxPath)) {
@@ -114,7 +97,6 @@ function createStore({
           const record = JSON.parse(line);
           if (record && typeof record.id === 'string' && Object.hasOwn(INSERTS, record.kind)) queue.push(record);
         } catch {
-          // skip malformed or partial lines
         }
       }
       trim();
@@ -124,8 +106,6 @@ function createStore({
     log.warn(`NEON_OUTBOX_FAILED|code=${e.code || e.name}`);
   }
 
-  // When the outbox is full, events go first: an order is never dropped while an
-  // event is still queued.
   function trim() {
     let excess = queue.length - maxLines;
     if (excess <= 0) return;
@@ -135,8 +115,6 @@ function createStore({
     log.warn(`NEON_DROPPED|count=${dropped}`);
   }
 
-  // Never throws: a failed disk write must not stop the log line, the Telegram
-  // receipt or the dashboard update that called it. The record stays in memory.
   function enqueue(kind, data, at) {
     const record = { id: kind === 'order' ? orderUid(data) : crypto.randomUUID(), kind, at, data };
     queue.push(record);
@@ -155,8 +133,6 @@ function createStore({
   function getPool() {
     if (!pool) {
       const { Pool } = require('pg');
-      // query_timeout and keepAlive stop a connection that died silently (laptop
-      // asleep, Wi-Fi switch) from hanging every later flush.
       pool = new Pool({
         connectionString: toPgUrl(url),
         max: 2,
@@ -165,7 +141,6 @@ function createStore({
         query_timeout: 15000,
         keepAlive: true,
       });
-      // Without this listener an idle connection dropped by Neon crashes Node-RED.
       pool.on('error', (e) => log.warn(`NEON_RETRY|reason=${e.code || e.name}`));
     }
     return pool;
@@ -184,8 +159,6 @@ function createStore({
           await INSERTS[record.kind](client, record, t);
           await client.query('RELEASE SAVEPOINT r');
         } catch (e) {
-          // Bad data (22xxx), a constraint violation (23xxx) or a malformed record
-          // (TypeError) never succeeds on retry.
           if (!/^2[23]/.test(e.code || '') && !(e instanceof TypeError)) throw e;
           await client.query('ROLLBACK TO SAVEPOINT r');
           dead.push({ record, code: e.code });
@@ -197,7 +170,6 @@ function createStore({
       client.release(e);
       throw e;
     }
-    // Remove by identity: overflow may have dropped records during the flush.
     queue = queue.filter((record) => !flushed.has(record));
     for (const { record, code } of dead) {
       log.warn(`NEON_DEADLETTER|kind=${record.kind}|code=${code}`);
@@ -218,7 +190,6 @@ function createStore({
   async function flush() {
     if (!queue.length) return;
     try {
-      // Keep going while records remain, so flushNow() covers a backlog of more than one batch.
       while (await flushBatch());
       delay = flushMs;
       nextAttemptAt = 0;
@@ -227,7 +198,6 @@ function createStore({
         log.info('NEON_READY');
       }
     } catch (e) {
-      // Connection or timeout: keep the records and back off. Never log the URL or rows.
       delay = Math.min(delay * 2, maxBackoffMs);
       nextAttemptAt = Date.now() + delay;
       log.warn(`NEON_RETRY|reason=${e.code || e.name}`);
@@ -239,8 +209,6 @@ function createStore({
     return flushing;
   }
 
-  // A flush already running may have started before the caller's record was
-  // queued, so flushNow() waits for it and then flushes again.
   function flushNow() {
     return flushing ? flushing.then(run) : run();
   }
@@ -260,7 +228,6 @@ function createStore({
       );
       return catalogFromRows(rows);
     },
-    // Newest first, in the shape core.orderRow() expects.
     async recentOrders(deviceId, limit = 10) {
       const { rows } = await getPool().query(
         `SELECT order_id, created_at, total_qty, total_vnd FROM ${t('orders')} WHERE device_id = $1 ORDER BY created_at DESC LIMIT $2`,
@@ -273,7 +240,6 @@ function createStore({
         total: row.total_vnd,
       }));
     },
-    // "Today" is the calendar day in Vietnam, as in core.revenueToday().
     async revenueToday(deviceId, nowIso) {
       const { rows } = await getPool().query(
         `SELECT count(*)::int AS count, coalesce(sum(total_vnd), 0)::bigint AS total FROM ${t('orders')}
@@ -293,7 +259,6 @@ function createStore({
   };
 }
 
-// One parameterised insert per record kind; values are never interpolated.
 const INSERTS = {
   async order(client, record, t) {
     const o = record.data;

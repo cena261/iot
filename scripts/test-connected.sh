@@ -1,10 +1,8 @@
 #!/bin/bash
-# Run the W4 Wokwi scenario with live HiveMQ uplink capture and downlink input.
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"
-# shellcheck source=load-env.sh
 . "$REPO_ROOT/scripts/load-env.sh"
 
 device_id="${DEVICE_ID:-checkout01}"
@@ -13,9 +11,6 @@ serial_log="$REPO_ROOT/evidence/w04-serial.log"
 pidfile="$REPO_ROOT/evidence/tmp/test-connected.pid"
 mkdir -p "$REPO_ROOT/evidence/tmp"
 
-# The pidfile lists the runner PID first, then its background jobs. If the
-# runner is gone (e.g. killed with SIGKILL), stop only the leftover jobs whose
-# command line is still one this script starts.
 if [ -f "$pidfile" ]; then
   runner_pid="$(head -n 1 "$pidfile" | tr -d '[:space:]')"
   if [[ "$runner_pid" =~ ^[0-9]+$ ]] && kill -0 "$runner_pid" 2>/dev/null; then
@@ -59,10 +54,6 @@ cleanup() {
   cleanup_started=1
   trap - INT TERM
 
-  # Snapshot the complete trees before signalling so reparenting cannot hide
-  # descendants. Only PIDs descended from jobs started by this invocation enter
-  # this list.
-  # "${arr[@]+...}" keeps empty arrays safe under set -u on macOS bash 3.2.
   for job_pid in ${jobs_to_stop[@]+"${jobs_to_stop[@]}"}; do
     if kill -0 "$job_pid" 2>/dev/null; then
       append_process_tree "$job_pid"
@@ -122,14 +113,12 @@ display_topic="smartcheckout/$device_id/display"
 : > "$capture_log"
 : > "$serial_log"
 
-# Subscribe at QoS 1 and record: delivered-qos retained topic payload.
 mosquitto_sub "${mqtt_base[@]}" -q 1 -F '%q %r %t %p' \
   -t "smartcheckout/$device_id/#" > "$capture_log" &
 subscriber_pid=$!
 jobs_to_stop+=("$subscriber_pid")
 printf '%s\n' "$subscriber_pid" >> "$pidfile"
 sleep 2
-# Fail before spending Wokwi minutes if the capture could not connect.
 if ! kill -0 "$subscriber_pid" 2>/dev/null; then
   printf '%s\n' 'MQTT capture failed to start (check .env and network)' >&2
   exit 1
@@ -140,7 +129,6 @@ publish_downlink_sequence() {
     sleep 0.25
   done
 
-  # Publish only after Confirm, with gaps for sequential Wokwi wait-serial steps.
   sleep 2
   mosquitto_pub "${mqtt_base[@]}" -q 1 -t "$command_topic" \
     -m '{"cmd":"ping"}'

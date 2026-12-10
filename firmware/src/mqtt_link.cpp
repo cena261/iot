@@ -1,5 +1,3 @@
-// Implementation of the device network layer: connect (Wi-Fi → NTP → TLS →
-// MQTT), publish input events, validate and hand over incoming messages.
 #include "mqtt_link.h"
 
 #include <ArduinoJson.h>
@@ -34,12 +32,10 @@ bool isDisplayText(const char *value) {
   }
   return true;
 }
-}  // namespace
+}
 
 MqttLink *MqttLink::instance_ = nullptr;
 
-// Configures the TLS/MQTT client and starts the Wi-Fi association. Nothing
-// blocks here; the connection is made from loop().
 void MqttLink::begin(CommandHandler commandHandler,
                      DisplayHandler displayHandler) {
   commandHandler_ = commandHandler;
@@ -59,8 +55,6 @@ void MqttLink::begin(CommandHandler commandHandler,
   WiFi.begin("Wokwi-GUEST", "", 6);
 }
 
-// Drives the link: keeps Wi-Fi/time ready, services MQTT, reconnects with a
-// backoff, and reports a session that the broker or the network closed.
 void MqttLink::loop() {
   serviceWifiAndTime();
   if (!wifiReady_ || !timeReady_) return;
@@ -77,7 +71,6 @@ void MqttLink::loop() {
   }
 
   if (linkUp_) {
-    // The broker or the network closed a working session.
     linkUp_ = false;
     Serial.printf("MQTT_DOWN|rc=%d|\r\n", client_.state());
     nextAttemptAt_ = millis();
@@ -86,8 +79,6 @@ void MqttLink::loop() {
   if (static_cast<int32_t>(millis() - nextAttemptAt_) >= 0) attemptConnect();
 }
 
-// Wi-Fi association and SNTP. A wrong clock makes the TLS handshake fail, so
-// MQTT is only attempted once the time is plausible.
 void MqttLink::requestTime() {
   lastNtpRequestAt_ = millis();
   configTime(7 * 3600, 0, "pool.ntp.org", "time.google.com", "time.cloudflare.com");
@@ -122,14 +113,11 @@ void MqttLink::serviceWifiAndTime() {
     Serial.println("NTP_OK|");
     nextAttemptAt_ = millis();
   } else if (!timeReady_ && millis() - lastNtpRequestAt_ >= NTP_RETRY_MS) {
-    // A lost first SNTP packet would otherwise keep the device offline for minutes.
     Serial.println("NTP_WAIT|");
     requestTime();
   }
 }
 
-// One blocking connect attempt (bounded by the timeouts in config.h): LWT on
-// the retained `status` topic, then subscribe to `command` and `display`.
 void MqttLink::attemptConnect() {
   char clientId[64];
   char statusTopic[96];
@@ -242,9 +230,6 @@ void MqttLink::receiveThunk(char *topic, byte *payload, unsigned int length) {
   if (instance_ != nullptr) instance_->receive(topic, payload, length);
 }
 
-// Validates an incoming message before it can reach the screen: JSON, known
-// display type/led/beep, printable ASCII without '|' (the serial separator)
-// and an integer holdMs; anything else is reported as RX_INVALID.
 void MqttLink::receive(char *topic, byte *payload, unsigned int length) {
   JsonDocument document;
   const DeserializationError error = deserializeJson(document, payload, length);

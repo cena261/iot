@@ -1,8 +1,6 @@
 name: 'Smart Checkout W7 no response from middleware (E1)'
 version: 1
 author: 'Topic 51 Smart Checkout'
-# Run with Node-RED stopped (./scripts/middleware.sh down): MQTT still works,
-# but nobody answers, so the device must warn on its own after 6 s.
 steps:
   - wait-serial: 'MQTT_OK|reconnects=0|'
   - set-control: { part-id: rfid1, control: card, value: 0 }

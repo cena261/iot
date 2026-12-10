@@ -1,17 +1,9 @@
 name: 'Smart Checkout end to end (guide scenario, voucher, remove, manager card, faults)'
 version: 1
 author: 'Topic 51 Smart Checkout'
-# Run through scripts/e2e.sh, which captures MQTT, runs the remote-remove helper
-# and asserts the logs. Needs Node-RED running and an empty cart (--clear-cart).
-# Cards: 0 Blue = Coca Cola, 1 Green = Oreo, 2 Yellow = Milk, 3 Red = manager
-# card, 4 NFC = voucher GIAM10 (10%), 5 Key Fob = unknown tag.
-# No long idle waits: a slow cloud simulation can let the broker drop an idle
-# device. The IR tag timeout is the last step so nothing depends on the link
-# after that wait.
 steps:
   - wait-serial: 'MQTT_OK|reconnects=0|'
 
-  # Guide normal scenario: Coca Cola + Oreo + Milk = 30,000 VND.
   - set-control: { part-id: rfid1, control: card, value: 0 }
   - set-control: { part-id: rfid1, control: tagPresent, value: 1 }
   - wait-serial: 'RX|display|type=PRODUCT_ADDED|line1=Coca Cola|line2=TOTAL 10,000|'
@@ -23,7 +15,6 @@ steps:
   - wait-serial: 'RX|display|type=PRODUCT_ADDED|line1=Oreo|line2=TOTAL 22,000|'
   - set-control: { part-id: rfid1, control: tagPresent, value: 0 }
 
-  # Same Oreo again within 2 s on the device clock: duplicate, total unchanged.
   - delay: 300ms
   - set-control: { part-id: rfid1, control: tagPresent, value: 1 }
   - wait-serial: 'RX|display|type=DUPLICATE|'
@@ -36,29 +27,24 @@ steps:
   - set-control: { part-id: rfid1, control: tagPresent, value: 0 }
   - delay: 250ms
 
-  # Unknown tag (Key Fob): rejected, total unchanged.
   - set-control: { part-id: rfid1, control: card, value: 5 }
   - set-control: { part-id: rfid1, control: tagPresent, value: 1 }
   - wait-serial: 'RX|display|type=UNKNOWN_ITEM|'
   - set-control: { part-id: rfid1, control: tagPresent, value: 0 }
   - delay: 250ms
 
-  # Voucher card GIAM10: 10% off, 30,000 -> 27,000.
   - set-control: { part-id: rfid1, control: card, value: 4 }
   - set-control: { part-id: rfid1, control: tagPresent, value: 1 }
   - wait-serial: 'RX|display|type=VOUCHER_APPLIED|line1=VOUCHER -3,000|line2=TOTAL 27,000|'
   - set-control: { part-id: rfid1, control: tagPresent, value: 0 }
   - delay: 250ms
 
-  # Checkout: device button -> Node-RED order -> CHECKOUT OK on the LCD.
   - set-control: { part-id: confirmButton, control: pressed, value: 1 }
   - delay: 100ms
   - set-control: { part-id: confirmButton, control: pressed, value: 0 }
   - wait-serial: 'RX|display|type=CHECKOUT_OK|line1=CHECKOUT OK|line2=TOTAL 27,000|'
   - take-screenshot: { part-id: lcd1, save-to: ../../evidence/tmp/e2e-lcd-checkout.png }
 
-  # Next customer scans Coca Cola; the application takes it back out with "-1"
-  # (scripts/e2e.sh helper -> request remove -> Node-RED -> display on the device).
   - delay: 250ms
   - set-control: { part-id: rfid1, control: card, value: 0 }
   - set-control: { part-id: rfid1, control: tagPresent, value: 1 }
@@ -66,7 +52,6 @@ steps:
   - set-control: { part-id: rfid1, control: tagPresent, value: 0 }
   - wait-serial: 'RX|display|type=ITEM_REMOVED|line1=REMOVED Coca Col|line2=TOTAL 0|'
 
-  # The manager card clears the cart at the counter.
   - set-control: { part-id: rfid1, control: card, value: 1 }
   - set-control: { part-id: rfid1, control: tagPresent, value: 1 }
   - wait-serial: 'RX|display|type=PRODUCT_ADDED|line1=Oreo|line2=TOTAL 12,000|'
@@ -78,13 +63,11 @@ steps:
   - set-control: { part-id: rfid1, control: tagPresent, value: 0 }
   - delay: 250ms
 
-  # Confirm on the empty cart is rejected.
   - set-control: { part-id: confirmButton, control: pressed, value: 1 }
   - delay: 100ms
   - set-control: { part-id: confirmButton, control: pressed, value: 0 }
   - wait-serial: 'RX|display|type=EMPTY_CART|'
 
-  # Holding Confirm for 1.5 s clears the cart instead of checking out.
   - set-control: { part-id: rfid1, control: card, value: 2 }
   - set-control: { part-id: rfid1, control: tagPresent, value: 1 }
   - wait-serial: 'RX|display|type=PRODUCT_ADDED|line1=Milk|line2=TOTAL 8,000|'
@@ -96,7 +79,6 @@ steps:
   - wait-serial: 'RX|display|type=CART_CLEARED|line1=CART CLEARED|'
   - delay: 250ms
 
-  # IR sees an item but no tag is read: tag timeout (last step).
   - set-control: { part-id: irSensor, control: pressed, value: 1 }
   - wait-serial: 'TX|sensor|type=ir|value=1|'
   - set-control: { part-id: irSensor, control: pressed, value: 0 }

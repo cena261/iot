@@ -1,4 +1,3 @@
-// MQTT test client for black-box tests against HiveMQ Cloud (tester credential).
 import { readFileSync } from 'node:fs';
 import mqtt from 'mqtt';
 
@@ -17,9 +16,6 @@ function parse(buffer) {
   }
 }
 
-// onMessage (optional) sees every message, including retained ones delivered
-// on subscribe, because it is attached before subscribing. onClose (optional)
-// is called if the connection drops without end() being called.
 export async function connectTester(topics, { onMessage, onClose } = {}) {
   const client = mqtt.connect({
     host: process.env.HIVEMQ_HOST,
@@ -57,9 +53,6 @@ export async function connectTester(topics, { onMessage, onClose } = {}) {
       return client.publishAsync(topic, JSON.stringify(payload), { qos: 1, retain: false });
     },
 
-    // Resolves with the first matching message received after `since` (default:
-    // now). Retained messages are ignored unless includeRetained is set, so a
-    // stale retained value can never satisfy a live expectation.
     waitFor(pattern, predicate = () => true, timeoutMs = 8000, { since = messages.length, includeRetained = false } = {}) {
       const accepts = (message) =>
         topicMatches(pattern, message.topic) && (includeRetained || !message.retain) && predicate(message.payload);
@@ -80,7 +73,6 @@ export async function connectTester(topics, { onMessage, onClose } = {}) {
       });
     },
 
-    // Resolves true when no matching live message arrives within windowMs.
     async expectNone(pattern, predicate = () => true, windowMs = 2000) {
       const since = messages.length;
       await new Promise((resolve) => setTimeout(resolve, windowMs));

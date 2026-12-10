@@ -1,7 +1,3 @@
-// Black-box test of the main-branch Telegram receipt, using the dedicated test
-// device `test01`. Skipped automatically when the Telegram variables are empty,
-// because the week-* branches and any checkout of an unconfigured install must
-// still succeed (the flow then logs RECEIPT_SKIPPED instead).
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -38,8 +34,6 @@ async function logSize() {
   }
 }
 
-// The receipt is sent after the checkout event, so poll the log instead of
-// guessing a single fixed delay.
 async function waitForEvent(offset, predicate, timeoutMs = 10000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {

@@ -1,5 +1,3 @@
-// Black-box tests of the Node-RED middleware over HiveMQ Cloud, using the
-// dedicated test device `test01` so the demo device cart is never touched.
 import { after, before, beforeEach, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { connectTester } from '../helpers/mqtt-client.mjs';
@@ -23,7 +21,6 @@ describe('Node-RED middleware (device test01)', () => {
   });
 
   after(async () => {
-    // Only the cart is retained; display and alert must never be.
     const retainedLive = tester.messages.filter(
       (m) => m.retain && (m.topic === `${BASE}/display` || m.topic === `${BASE}/alert`),
     );
@@ -180,7 +177,6 @@ describe('Node-RED middleware (device test01)', () => {
     const added = tester.waitFor(`${BASE}/display`, byType('PRODUCT_ADDED'));
     await scan('A1B2C3D4', 5000);
     await added;
-    // Uptime going down means millis() restarted, so 5500 is a new scan, not a repeat.
     await tester.publish(`${BASE}/status`, { deviceId: DEVICE, online: true, uptimeS: 2 });
     await pause();
     const again = tester.waitFor(`${BASE}/display`, byType('PRODUCT_ADDED'));
@@ -189,7 +185,6 @@ describe('Node-RED middleware (device test01)', () => {
   });
 
   test('IR without a tag read raises TAG_TIMEOUT (R4)', async () => {
-    // The tag window is 5 s plus a 5 s network margin, so the timeout lands at about 10 s.
     const shown = tester.waitFor(`${BASE}/display`, byType('TAG_TIMEOUT'), 13000);
     const alert = tester.waitFor(`${BASE}/alert`, (p) => p.code === 'TAG_TIMEOUT', 13000);
     await tester.publish(`${BASE}/sensor`, { deviceId: DEVICE, type: 'ir', value: 1, ms: 1000, seq: 1 });

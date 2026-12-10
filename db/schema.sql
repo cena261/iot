@@ -1,11 +1,5 @@
--- Smart Checkout database on Neon PostgreSQL. Every table lives in the
--- `checkout` schema so the project never touches other tables in the same
--- database. The file is idempotent: db/setup.mjs (npm run db:setup) runs it on every setup.
-
 CREATE SCHEMA IF NOT EXISTS checkout;
 
--- Product DB: one row per RFID card. A card is a product, the manager card that
--- clears the cart, or a voucher (a percentage or a fixed amount off).
 CREATE TABLE IF NOT EXISTS checkout.products (
   uid              text PRIMARY KEY CHECK (uid ~ '^[0-9A-F]{8,14}$'),
   kind             text NOT NULL CHECK (kind IN ('product', 'manager', 'voucher')),
@@ -21,7 +15,6 @@ CREATE TABLE IF NOT EXISTS checkout.products (
   CHECK (kind <> 'voucher' OR (code IS NOT NULL AND (discount_percent IS NOT NULL) <> (discount_vnd IS NOT NULL)))
 );
 
--- order_uid is the outbox record id, so a retried write cannot duplicate an order.
 CREATE TABLE IF NOT EXISTS checkout.orders (
   order_uid    uuid PRIMARY KEY,
   order_id     text NOT NULL,
@@ -44,7 +37,6 @@ CREATE TABLE IF NOT EXISTS checkout.order_items (
   PRIMARY KEY (order_uid, sku)
 );
 
--- Same lines as /data/logs/events.jsonl: scans, alerts, checkouts, commands.
 CREATE TABLE IF NOT EXISTS checkout.events (
   event_id  uuid PRIMARY KEY,
   time      timestamptz NOT NULL,

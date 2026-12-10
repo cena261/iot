@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { assertE2e, parseCapture } from './assert-e2e-log.mjs';
 
-// A real passing run of scripts/e2e.sh, with receive times shifted to start at 1000 ms.
 const FIXTURES = new URL('./fixtures/', import.meta.url);
 const SERIAL = readFileSync(new URL('sample-serial.log', FIXTURES), 'utf8');
 
@@ -15,7 +14,6 @@ function live(run, leaf) {
   return run.filter((m) => !m.retain && m.topic.endsWith(`/${leaf}`));
 }
 
-// The last scan of the run (Milk, just before Confirm is held) and its reply.
 function lastScanAndReply(run) {
   const scan = live(run, 'rfid').at(-1);
   const reply = live(run, 'display').find((m) => m.rxMs > scan.rxMs && m.payload.type === 'PRODUCT_ADDED');
@@ -60,7 +58,6 @@ test('a scan reply 4500 ms after its rfid exceeds the latency ceiling', () => {
 });
 
 test('displays that do not answer a scan are never paired with one', () => {
-  // The last scan loses its reply: only CART_CLEARED (held Confirm) and TAG_TIMEOUT follow.
   const run = capture();
   const { reply } = lastScanAndReply(run);
   const result = assertE2e(run.filter((m) => m !== reply), SERIAL);

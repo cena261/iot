@@ -1,5 +1,4 @@
 #!/bin/sh
-# Installs the pre-commit hook that runs the secret scan before every commit.
 set -eu
 hook_dir="$(git rev-parse --git-path hooks)"
 mkdir -p "$hook_dir"

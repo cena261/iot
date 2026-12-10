@@ -1,7 +1,6 @@
 name: 'Smart Checkout W7 IR tag timeout (R4, TC07)'
 version: 1
 author: 'Topic 51 Smart Checkout'
-# The IR input is an active-low push button (Wokwi has no IR break-beam part).
 steps:
   - wait-serial: 'MQTT_OK|reconnects=0|'
   - set-control: { part-id: irSensor, control: pressed, value: 1 }

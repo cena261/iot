@@ -1,5 +1,4 @@
 .DS_Store
-.claude/
 .venv/
 .pio/
 firmware/.pio/
@@ -14,6 +13,7 @@ node_modules/
 *secret*
 *token*
 !scripts/secret-scan.sh
+evidence/
 middleware/node-red/data/context/
 middleware/node-red/data/logs/
 middleware/node-red/data/outbox/
@@ -22,9 +22,3 @@ middleware/node-red/data/.config.*.json
 middleware/node-red/data/*.backup
 middleware/node-red/data/.sessions.json
 middleware/node-red/data/.npm/
-evidence/tmp/
-!evidence/**
-evidence/tmp/**
-evidence/**/.DS_Store
-evidence/**/.env*
-evidence/**/*token*

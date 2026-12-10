@@ -1,6 +1,3 @@
-// Live test against the Neon database in NEON_DATABASE_URL. It builds the real
-// schema under a throwaway name and drops it afterwards, so the checkout tables
-// used by the demo are never written to.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
